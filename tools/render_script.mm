@@ -26,6 +26,7 @@ struct StillHost : jsp::JsHost {
     bool playing = false, paused = false, reloadAsked = false;
     double time = 0, length = 0;
     pui::gfx::ImagePtr art;
+    std::string artPath;
     jsp::TrackPtr playingTrack = std::make_shared<StillTrack>();
     jsp::Tracks library;
     std::vector<jsp::LibraryAlbum> albums;
@@ -118,12 +119,15 @@ struct StillHost : jsp::JsHost {
         }
         return out;
     }
-    void album_art(const jsp::TrackPtr&, int, jsp::ArtDone done) override { done(art, std::string()); }
+    void album_art(const jsp::TrackPtr&, int, jsp::ArtDone done) override { done(art, art ? artPath : std::string()); }
     pui::gfx::ImagePtr load_image(const std::string& path) override { return pui::gfx::decode_image_file(path); }
     bool image_pixels(const pui::gfx::Image& img, pui::gfx::Pixels& out) override { return pui::gfx::image_pixels(img, out); }
     pui::gfx::ImagePtr image_from_pixels(const pui::gfx::Pixels& px) override { return pui::gfx::image_from_pixels(px); }
     std::unique_ptr<pui::gfx::Canvas> pixels_canvas(pui::gfx::Pixels& px, double scale) override { return pui::gfx::pixels_canvas(px, scale); }
-    pui::gfx::ImagePtr album_art_sync(const jsp::TrackPtr&, int, std::string&) override { return art; }
+    pui::gfx::ImagePtr album_art_sync(const jsp::TrackPtr&, int, std::string& path) override {
+        path = art ? artPath : std::string();
+        return art;
+    }
     jsp::LibraryState navidrome_state() override { return albums.empty() ? jsp::LibraryState::Missing : jsp::LibraryState::Ready; }
     void navidrome_albums(jsp::AlbumsDone done) override { done(albums, std::string()); }
     std::string titleformat(const std::string& expr) override {
@@ -215,6 +219,7 @@ int main(int argc, char** argv) {
         } else if (a == "--art") {
             const char* v = next();
             if (!v || !(host.art = pui::gfx::decode_image_file(v))) return usage();
+            host.artPath = v;
         } else if (a == "--library") {
             const char* v = next();
             if (!v) return usage();

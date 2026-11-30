@@ -114,6 +114,7 @@ public:
     TrackPtr now_playing() override;
     Tracks library_items() override;
     std::string track_path(const TrackPtr& t) override;
+    std::string track_display_path(const TrackPtr& t) override;
     bool same_track(const TrackPtr& a, const TrackPtr& b) override;
     std::vector<std::string> format_tracks(const std::string& expr, const Tracks& tracks) override;
     void album_art(const TrackPtr& t, int artId, ArtDone done) override;

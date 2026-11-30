@@ -46,6 +46,7 @@ struct Bitmap {
     pui::gfx::ImagePtr image;
     std::shared_ptr<pui::gfx::Pixels> px;
     Graphics* open = nullptr;
+    std::string path;
 };
 using BitmapPtr = std::shared_ptr<Bitmap>;
 BitmapPtr* bitmap_of(JSValueConst v);
@@ -800,10 +801,11 @@ JSValue new_bitmap(JSContext* ctx, BitmapPtr b) {
     return obj;
 }
 
-JSValue new_bitmap(JSContext* ctx, const pui::gfx::ImagePtr& img) {
+JSValue new_bitmap(JSContext* ctx, const pui::gfx::ImagePtr& img, std::string path = {}) {
     if (!img) return JS_NULL;
     auto b = std::make_shared<Bitmap>();
     b->image = img;
+    b->path = std::move(path);
     return new_bitmap(ctx, std::move(b));
 }
 
@@ -1181,8 +1183,14 @@ JSValue list_CalcTotal(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
 JSValue handle_Path(JSContext* ctx, JSValueConst self) {
     TrackPtr* t = handle_of(self);
     if (!t) return JS_UNDEFINED;
-    const std::string p = I(ctx)->host.track_path(*t);
+    const std::string p = I(ctx)->host.track_display_path(*t);
     return JS_NewStringLen(ctx, p.data(), p.size());
+}
+
+JSValue handle_RawPath(JSContext* ctx, JSValueConst self) {
+    TrackPtr* t = handle_of(self);
+    if (!t) return JS_UNDEFINED;
+    return new_string(ctx, I(ctx)->host.track_path(*t));
 }
 
 JSValue handle_Compare(JSContext* ctx, JSValueConst self, int argc, JSValueConst* argv) {
@@ -1193,7 +1201,7 @@ JSValue handle_Compare(JSContext* ctx, JSValueConst self, int argc, JSValueConst
 
 const JSCFunctionListEntry kHandleFuncs[] = {
     JS_CGETSET_DEF("Path", handle_Path, nullptr),
-    JS_CGETSET_DEF("RawPath", handle_Path, nullptr),
+    JS_CGETSET_DEF("RawPath", handle_RawPath, nullptr),
     JS_CFUNC_DEF("Compare", 1, handle_Compare),
     JS_CFUNC_DEF("GetFileInfo", 0, handle_GetFileInfo),
     JS_CGETSET_DEF("Length", handle_Length, nullptr),
@@ -2111,7 +2119,8 @@ const JSCFunctionListEntry kNavidromeFuncs[] = {
 
 JSValue gdi_Image(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     JsEngine::Impl* e = I(ctx);
-    return new_bitmap(ctx, e->host.load_image(script_relative(e, arg_str(ctx, argc, argv, 0))));
+    const std::string path = script_relative(e, arg_str(ctx, argc, argv, 0));
+    return new_bitmap(ctx, e->host.load_image(path), path);
 }
 
 JSValue gdi_CreateImage(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -2411,7 +2420,8 @@ JSValue utils_GetAlbumArtV2(JSContext* ctx, JSValueConst, int argc, JSValueConst
     TrackPtr t = arg_track(ctx, argc, argv, 0);
     if (!t) return JS_EXCEPTION;
     std::string path;
-    return new_bitmap(ctx, I(ctx)->host.album_art_sync(t, arg_int(ctx, argc, argv, 1, 0), path));
+    auto img = I(ctx)->host.album_art_sync(t, arg_int(ctx, argc, argv, 1, 0), path);
+    return new_bitmap(ctx, img, path);
 }
 
 JSValue utils_GetAlbumArtAsyncV2(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -2425,7 +2435,7 @@ JSValue utils_GetAlbumArtAsyncV2(JSContext* ctx, JSValueConst, int argc, JSValue
     e->host.album_art(t, arg_int(ctx, argc, argv, 2, 0), [token, e, id](pui::gfx::ImagePtr img, std::string path) {
         if (!*token) return;
         JSValue o = JS_NewObject(e->ctx);
-        JS_SetPropertyStr(e->ctx, o, "image", new_bitmap(e->ctx, img));
+        JS_SetPropertyStr(e->ctx, o, "image", new_bitmap(e->ctx, img, path));
         set_str(e->ctx, o, "path", path);
         e->settle_promise(id, o);
     });
@@ -3302,6 +3312,13 @@ JSValue native_trash(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
 
 JSValue native_selectionType(JSContext* ctx, JSValueConst, int, JSValueConst*) { return JS_NewInt32(ctx, I(ctx)->host.selection_type()); }
 
+JSValue native_imagePath(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    BitmapPtr* b = argc > 0 ? bitmap_of(argv[0]) : nullptr;
+    if (!b || !*b) return new_string(ctx, std::string());
+    if (argc > 1) (*b)->path = arg_str(ctx, argc, argv, 1);
+    return new_string(ctx, (*b)->path);
+}
+
 JSValue native_artStub(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     return new_bitmap(ctx, I(ctx)->host.album_art_stub(arg_int(ctx, argc, argv, 0, 0)));
 }
@@ -3641,6 +3658,7 @@ const JSCFunctionListEntry kNativeFuncs[] = {
     JS_CFUNC_DEF("trash", 1, native_trash),
     JS_CFUNC_DEF("selectionType", 0, native_selectionType),
     JS_CFUNC_DEF("artStub", 1, native_artStub),
+    JS_CFUNC_DEF("imagePath", 2, native_imagePath),
     JS_CFUNC_DEF("clipboard", 1, native_clipboard),
     JS_CFUNC_DEF("messageBox", 3, native_messageBox),
     JS_CFUNC_DEF("fixPath", 1, native_fixPath),
@@ -4804,6 +4822,7 @@ const char* const kJsp3Prelude = R"JS(
     Object.assign(native.proto('info'), { Dispose() {} });
     Object.defineProperty(Array.prototype, 'toArray', { value() { return this; }, configurable: true, writable: true });
     const ip = native.proto('image');
+    Object.defineProperty(ip, 'Path', { get() { return native.imagePath(this); }, configurable: true });
     Object.assign(ip, {
         CreateBitmap() { return this; },
         FlipRotate(mode) { this.RotateFlip(mode); },
@@ -4819,7 +4838,9 @@ const char* const kJsp3Prelude = R"JS(
         try { img = gdi.Image(path); } catch (e) { return null; }
         if (img && maxSize > 0 && (img.Width > maxSize || img.Height > maxSize)) {
             const s = maxSize / Math.max(img.Width, img.Height);
+            const from = img.Path;
             img = img.Resize(Math.max(1, Math.round(img.Width * s)), Math.max(1, Math.round(img.Height * s)));
+            native.imagePath(img, from);
         }
         return img;
     };
@@ -5436,7 +5457,7 @@ void JsEngine::Impl::settle(int id, const std::vector<LibraryAlbum>& albums, con
 }
 
 void JsEngine::Impl::art_done(const TrackPtr& track, int artId, pui::gfx::ImagePtr image, const std::string& path) {
-    JSValue args[4] = { new_handle(ctx, track), JS_NewInt32(ctx, artId), new_bitmap(ctx, image),
+    JSValue args[4] = { new_handle(ctx, track), JS_NewInt32(ctx, artId), new_bitmap(ctx, image, path),
                         JS_NewStringLen(ctx, path.data(), path.size()) };
     call("on_get_album_art_done", 4, args);
     for (JSValue& v : args) JS_FreeValue(ctx, v);
@@ -5488,7 +5509,7 @@ void JsEngine::Impl::settle_promise(int id, JSValue value, bool ok) {
 }
 
 void JsEngine::Impl::image_loaded(int task, pui::gfx::ImagePtr image, const std::string& path) {
-    JSValue args[3] = { JS_NewInt32(ctx, task), new_bitmap(ctx, image), new_string(ctx, path) };
+    JSValue args[3] = { JS_NewInt32(ctx, task), new_bitmap(ctx, image, path), new_string(ctx, path) };
     call("on_load_image_done", 3, args);
     for (JSValue& v : args) JS_FreeValue(ctx, v);
 }

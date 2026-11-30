@@ -212,6 +212,10 @@ struct FakeHost : jsp::JsHost {
         auto* f = dynamic_cast<FakeTrack*>(t.get());
         return f ? f->path : std::string();
     }
+    std::string track_display_path(const jsp::TrackPtr& t) override {
+        const std::string p = track_path(t);
+        return p.rfind("file://", 0) == 0 ? p.substr(7) : p;
+    }
     std::map<std::string, std::string> sortKeys;
     std::string path_sort_key(const jsp::TrackPtr& t) override {
         auto it = sortKeys.find(track_path(t));

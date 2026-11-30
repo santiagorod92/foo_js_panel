@@ -169,6 +169,7 @@ public:
     virtual TrackPtr now_playing() { return nullptr; }
     virtual Tracks library_items() { return {}; }
     virtual std::string track_path(const TrackPtr&) { return {}; }
+    virtual std::string track_display_path(const TrackPtr& t) { return track_path(t); }
     virtual bool same_track(const TrackPtr& a, const TrackPtr& b) { return a == b; }
     virtual std::vector<std::string> format_tracks(const std::string&, const Tracks& tracks) {
         return std::vector<std::string>(tracks.size());

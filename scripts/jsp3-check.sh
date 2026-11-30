@@ -25,6 +25,7 @@ for js in "$SRC"/samples/*.txt; do
   name="$(basename "$js" .txt)"
   total=$((total + 1))
   if "$REPO/build/tools/render_script" "$js" "$OUT/$name.png" --size 500x200 --playing --length 200 --time 60 \
+       --art "$REPO/docs/screenshots/jsp3-macos.png" \
        --profile "$OUT/profile/" --sandbox "$OUT/profile" >"$OUT/$name.log" 2>&1; then
     ok=$((ok + 1))
     printf 'ok    %s\n' "$name"

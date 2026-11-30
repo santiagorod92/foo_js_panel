@@ -16,6 +16,10 @@ console.log('jsp3: loaded lodash=' + (typeof _.chunk) + ' chunks=' + _.chunk([1,
             ' caseless=' + (typeof window.repaint) + (window.repaint(), '') + ' release=' + released);
 const stub = fb.GetAlbumArtStub(0);
 console.log('jsp3: stub=' + (stub ? 'image' : 'null'));
+var first = plman.PlaylistItemCount(plman.ActivePlaylist) ? plman.GetPlaylistItems(plman.ActivePlaylist).Item(0) : null;
+var firstArt = first ? first.GetAlbumArt(0) : null;
+console.log('jsp3: paths display=' + (first ? first.Path.indexOf('file://') !== 0 : 'none') + ' raw=' + (first ? first.RawPath.indexOf('://') > 0 : 'none') +
+            ' art=' + (firstArt ? (firstArt.Path ? 'path' : 'empty') : 'none') + ' made=' + JSON.stringify(made.Path));
 function on_paint(gr) {
     gr.Clear(0xff202830);
     gr.FillRoundedRectangle(10, 10, window.Width - 20, 40, 8, 8, 0xff3a6ea5);

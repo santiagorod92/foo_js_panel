@@ -3,6 +3,17 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.11.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.11.0...v1.11.1) (2026-11-30)
+
+### Fixed
+- JScript Panel 3's Text Display and Album Art samples no longer stop with "cannot read property
+  'length' of undefined" when the track has album art: images now have JScript Panel 3's `Path`
+  (the album art file, or the track for embedded art).
+- `metadb.Path` is the path as shown (`C:\Music\a.flac`), as in Spider Monkey Panel and JScript
+  Panel 3, so `utils.IsFile(handle.Path)` works; `RawPath` keeps foobar2000's `file://` form.
+- `on_get_album_art_done`'s `path` argument and `utils.GetAlbumArtAsyncV2`'s `path` now name the
+  album art file instead of being empty.
+
 ## [1.11.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.10.2...v1.11.0) (2026-11-26)
 
 ### Added

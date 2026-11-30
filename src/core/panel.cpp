@@ -1090,6 +1090,11 @@ std::string Panel::track_path(const TrackPtr& t) {
     return h.is_valid() ? std::string(h->get_path()) : std::string();
 }
 
+std::string Panel::track_display_path(const TrackPtr& t) {
+    auto h = handle_of(t);
+    return h.is_valid() ? std::string(file_path_display(h->get_path()).get_ptr()) : std::string();
+}
+
 bool Panel::same_track(const TrackPtr& a, const TrackPtr& b) {
     auto x = handle_of(a), y = handle_of(b);
     return x.is_valid() && x == y;
@@ -1127,6 +1132,19 @@ void Panel::on_now_playing_art(album_art_data::ptr data) {
     }
 }
 
+namespace {
+
+std::string art_path(album_art_extractor_instance_v2::ptr extractor, const GUID& id, abort_callback& abort) {
+    try {
+        auto paths = extractor->query_paths(id, abort);
+        if (paths.is_valid() && paths->get_count() > 0) return file_path_display(paths->get_path(0)).get_ptr();
+    } catch (...) {
+    }
+    return {};
+}
+
+}
+
 void Panel::album_art(const TrackPtr& t, int artId, ArtDone doneIn) {
     auto h = handle_of(t);
     auto done = std::make_shared<ArtDone>(std::move(doneIn));
@@ -1154,20 +1172,22 @@ void Panel::album_art(const TrackPtr& t, int artId, ArtDone doneIn) {
     const GUID id = art_guid(artId);
     std::thread([h, id, abort, done, nowPlaying]() {
         pui::gfx::ImagePtr img;
+        std::string path;
         try {
             pfc::list_t<GUID> ids;
             ids.add_item(id);
             auto extractor = album_art_manager_v2::get()->open(pfc::list_single_ref_t<metadb_handle_ptr>(h), ids, *abort);
             img = decode(extractor->query(id, *abort));
+            if (img) path = art_path(extractor, id, *abort);
         } catch (...) {
         }
         if (abort->is_aborting()) return;
-        fb2k::inMainThread([abort, done, img, nowPlaying]() {
+        fb2k::inMainThread([abort, done, img, path, nowPlaying]() {
             if (abort->is_aborting() || !*done) return;
             if (!img && nowPlaying) return;
             auto d = std::move(*done);
             *done = nullptr;
-            d(img, std::string());
+            d(img, path);
         });
     }).detach();
 }
@@ -1185,7 +1205,7 @@ bool Panel::save_png(const pui::gfx::Image& img, const std::string& path) {
 pui::gfx::ImagePtr Panel::album_art_sync(const TrackPtr& t, int artId, std::string& path) {
     auto h = handle_of(t);
     if (!h.is_valid()) return nullptr;
-    path = h->get_path();
+    path.clear();
     auto np = now_playing();
     if (artId == 0 && np && same_track(np, t))
         if (auto img = decode(now_playing_album_art_notify_manager::get()->current())) return img;
@@ -1193,7 +1213,9 @@ pui::gfx::ImagePtr Panel::album_art_sync(const TrackPtr& t, int artId, std::stri
         pfc::list_t<GUID> ids;
         ids.add_item(art_guid(artId));
         auto extractor = album_art_manager_v2::get()->open(pfc::list_single_ref_t<metadb_handle_ptr>(h), ids, *m_abort);
-        return decode(extractor->query(art_guid(artId), *m_abort));
+        auto img = decode(extractor->query(art_guid(artId), *m_abort));
+        if (img) path = art_path(extractor, art_guid(artId), *m_abort);
+        return img;
     } catch (...) {
         return nullptr;
     }

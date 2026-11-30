@@ -2607,6 +2607,42 @@ TEST("jsp3: lodash 3 names, CreateImage, Dispose and GetOtherInfo") {
     CHECK(e.missing_api().empty());
 }
 
+TEST("handles: Path is the display path and RawPath the raw one, as in SMP") {
+    t::FakeHost host;
+    host.playingTrack = t::track("file:///m/a.flac");
+    JsEngine e(host);
+    e.load("const h = fb.GetNowPlaying(); console.log(h.Path, h.RawPath);", "");
+    CHECK_EQ(host.console_lines.back(), std::string("/m/a.flac file:///m/a.flac"));
+}
+
+TEST("jsp3: images carry the Path they came from, as JScript Panel 3's album art sample reads it") {
+    t::FakeHost host;
+    host.bundledLodash = "var _ = { mixin(o) { Object.assign(_, o); } };";
+    host.art["/t"] = std::make_shared<t::FakeImage>(7, 7);
+    host.art["/c.png"] = std::make_shared<t::FakeImage>(40, 20);
+    host.libraryTracks = { t::track("/t"), t::track("/none") };
+    JsEngine e(host);
+    CHECK(e.load("// ==PREPROCESSOR==\n// @import \"lodash\"\n// ==/PREPROCESSOR==\n"
+                 "const items = fb.GetLibraryItems(), art = items.Item(0).GetAlbumArt(0);"
+                 "console.log(art.Path, art.CreateBitmap().Path, utils.LoadImage('/c.png', 10).Path, utils.LoadImage('/c.png').Path,"
+                 " JSON.stringify(utils.CreateImage(2, 2).Path), items.Item(1).GetAlbumArt(0));"
+                 "function on_get_album_art_done(h, id, image, path) { console.log('async', image.Path, path); }"
+                 "items.Item(0).GetAlbumArtAsync(window.ID, 0);", "/s/m.js"));
+    if (e.failed()) printf("%s\n", e.error().c_str());
+    CHECK(!e.failed());
+    CHECK_EQ(host.console_lines[0], std::string("/t.jpg /t.jpg /c.png /c.png \"\" null"));
+    CHECK_EQ(host.console_lines.back(), std::string("async /t.jpg /t.jpg"));
+    CHECK(e.missing_api().empty());
+}
+
+TEST("images: Spider Monkey Panel scripts don't see a Path on GdiBitmap") {
+    t::FakeHost host;
+    host.art["/c.png"] = std::make_shared<t::FakeImage>(4, 4);
+    JsEngine e(host);
+    e.load("console.log(typeof gdi.Image('/c.png').Path);", "");
+    CHECK_EQ(host.console_lines.back(), std::string("undefined"));
+}
+
 TEST("jsp3: an import of JScript Panel 3's samples lodash gets the built-in lodash 3") {
     CHECK_EQ(jsp3_import_name("%fb2k_component_path%samples\\js\\lodash.min.js"), std::string("lodash"));
     CHECK_EQ(jsp3_import_name("%FB2K_COMPONENT_PATH%samples/js/Lodash.js"), std::string("lodash"));
