@@ -3,6 +3,14 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.12.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.11.1...v1.12.0) (2026-11-30)
+
+### Added
+- *Samples › Text display*: the playing or selected track's tags (comments, credits, lyrics…)
+  through your own title formatting, wrapped to the panel, empty lines kept, with a scrollbar you can
+  drag as well as the mouse wheel. Right-click › *Edit text…* opens its title formatting in the
+  editor; Shift+right-click shows the JS Panel menu.
+
 ## [1.11.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.11.0...v1.11.1) (2026-11-30)
 
 ### Fixed

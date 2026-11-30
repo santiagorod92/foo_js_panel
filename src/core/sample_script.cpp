@@ -319,6 +319,128 @@ function on_volume_change() { window.Repaint(); }
 function on_colours_changed() { window.Repaint(); }
 )JS";
 
+const char* const kTextDisplay = R"JS(
+window.DefineScript('Text display', { author: 'JS Panel' });
+const text = String.raw`
+[%title%$crlf()]
+[%artist%$crlf()]
+[%album%[ '('%date%')']$crlf()]
+[$crlf()%comment%$crlf()]
+[$crlf()Lyrics:$crlf()%lyrics%]
+`;
+const MK_SHIFT = 4, DT_NOPREFIX = 0x800, DT_LEFT = 0, DT_SINGLELINE = 0x20, DT_CENTER = 0x1, DT_VCENTER = 0x4;
+const margin = 8, barW = 10, minThumb = 24;
+const tf = fb.TitleFormat(text.replace(/\r?\n/g, ''));
+let followSelected = window.GetProperty('Follow the selected track', false);
+let source = '', lines = [], wrapKey = '', lineH = 16, offset = 0, dragFrom = null;
+
+function colour(i) { return window.GetColourDUI(i); }
+function font() { return window.GetFontDUI(0) || gdi.Font('Segoe UI', 14, 0); }
+function track() { return followSelected ? fb.GetFocusItem() || fb.GetNowPlaying() : fb.GetNowPlaying() || fb.GetFocusItem(); }
+
+function refresh(keepOffset) {
+    const h = track(), playing = fb.GetNowPlaying();
+    source = !h ? '' : playing && h.Compare(playing) ? tf.Eval() : tf.EvalWithMetadb(h);
+    wrapKey = '';
+    if (!keepOffset) offset = 0;
+    window.Repaint();
+}
+
+function total() { return lines.length * lineH + margin * 2; }
+function maxOffset() { return Math.max(0, total() - window.Height); }
+function clamp() { offset = Math.max(0, Math.min(offset, maxOffset())); }
+function hasBar() { return maxOffset() > 0; }
+function thumb() {
+    const h = window.Height, th = Math.max(minThumb, Math.round(h * h / total()));
+    return { y: Math.round(offset / maxOffset() * (h - th)), h: th };
+}
+
+function wrap(gr) {
+    const f = font(), w = window.Width - margin * 2 - barW;
+    const key = [source, w, f.Name, f.Size, f.Style].join('|');
+    if (key === wrapKey) return;
+    wrapKey = key;
+    lineH = Math.max(1, gr.CalcTextHeight('Ag', f));
+    lines = [];
+    for (const para of source.split(/\r?\n/)) {
+        if (!para.trim()) { lines.push(''); continue; }
+        const parts = gr.EstimateLineWrap(para, f, Math.max(1, w));
+        for (let i = 0; i < parts.length; i += 2) lines.push(parts[i]);
+    }
+    while (lines.length && !lines[lines.length - 1]) lines.pop();
+    clamp();
+}
+
+function on_paint(gr) {
+    const w = window.Width, h = window.Height, f = font();
+    gr.FillSolidRect(0, 0, w, h, colour(1));
+    if (!source.trim()) {
+        gr.GdiDrawText(track() ? 'Nothing to show for this track' : 'Nothing playing or selected', f, colour(0), 0, 0, w, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        return;
+    }
+    wrap(gr);
+    const first = Math.max(0, Math.floor((offset - margin) / lineH));
+    for (let i = first, y = margin + i * lineH - offset; i < lines.length && y < h; ++i, y += lineH)
+        if (lines[i]) gr.GdiDrawText(lines[i], f, colour(0), margin, y, w - margin * 2 - barW, lineH, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+    if (hasBar()) {
+        const t = thumb(), c = colour(0) & 0xffffff;
+        gr.FillSolidRect(w - barW, 0, barW, h, (0x18 << 24) | c);
+        gr.FillSolidRect(w - barW + 2, t.y + 2, barW - 4, t.h - 4, ((dragFrom ? 0xa0 : 0x60) << 24) | c);
+    }
+}
+
+function scroll_to(o) { offset = o; clamp(); window.Repaint(); }
+function on_bar(x) { return hasBar() && x >= window.Width - barW; }
+
+function on_mouse_wheel(step) { scroll_to(offset - step * lineH * 3); }
+
+function on_mouse_lbtn_down(x, y) {
+    if (!on_bar(x)) return;
+    const t = thumb();
+    if (y >= t.y && y < t.y + t.h) {
+        dragFrom = { y, offset };
+        window.Repaint();
+    } else scroll_to(offset + (y < t.y ? -1 : 1) * (window.Height - lineH));
+}
+
+function on_mouse_move(x, y) {
+    if (!dragFrom) return;
+    const t = thumb(), room = window.Height - t.h;
+    if (room > 0) scroll_to(dragFrom.offset + (y - dragFrom.y) * maxOffset() / room);
+}
+
+function on_mouse_lbtn_up() { if (dragFrom) { dragFrom = null; window.Repaint(); } }
+
+function on_mouse_rbtn_up(x, y, mask) {
+    if (mask & MK_SHIFT) return false;
+    const m = window.CreatePopupMenu();
+    m.AppendMenuItem(0, 1, 'Edit text…');
+    m.AppendMenuItem(0, 2, 'Follow the selected track');
+    m.CheckMenuItem(2, followSelected);
+    m.AppendMenuSeparator();
+    m.AppendMenuItem(0x1, 3, 'Shift+right-click: JS Panel menu');
+    const id = m.TrackPopupMenu(x, y);
+    if (id === 1) window.EditScript();
+    if (id === 2) {
+        followSelected = !followSelected;
+        window.SetProperty('Follow the selected track', followSelected);
+        refresh(false);
+    }
+    return true;
+}
+
+function on_size() { clamp(); }
+function on_playback_new_track() { refresh(false); }
+function on_playback_stop(reason) { if (reason !== 2) refresh(false); }
+function on_playback_dynamic_info_track() { refresh(true); }
+function on_item_focus_change() { if (followSelected || !fb.IsPlaying) refresh(false); }
+function on_playlist_switch() { if (followSelected || !fb.IsPlaying) refresh(false); }
+function on_metadb_changed() { refresh(true); }
+function on_font_changed() { wrapKey = ''; window.Repaint(); }
+function on_colours_changed() { window.Repaint(); }
+refresh(false);
+)JS";
+
 }
 
 const std::vector<Sample>& samples() {
@@ -327,6 +449,7 @@ const std::vector<Sample>& samples() {
         { "Album art", "album_art.js", kAlbumArt },
         { "Playlist", "playlist.js", kPlaylist },
         { "Seekbar and volume", "seekbar.js", kSeekbar },
+        { "Text display", "text_display.js", kTextDisplay },
     };
     return list;
 }

@@ -108,7 +108,12 @@ Right-click it:
   `<profile>/foo_js_panel/samples/` so you can edit it (a copy you already have is kept):
   **Now playing**, **Album art** (the playing or focused track's cover), **Playlist** (the active
   playlist: click, Ctrl/Shift+click, double-click or Enter plays, Delete removes, arrows, the
-  wheel, drag tracks out and drop tracks or files in) and **Seekbar and volume**.
+  wheel, drag tracks out and drop tracks or files in), **Seekbar and volume** and **Text display**
+  (the playing or selected track's tags through title formatting, wrapped, with empty lines kept;
+  scroll with the wheel or the scrollbar, whose thumb drags and whose track pages). Its text is the
+  title formatting at the top of the script: right-click › *Edit text…* opens it in the editor (line
+  breaks there are ignored, use `$crlf()`); *Follow the selected track* picks the selection over the
+  playing track. Shift+right-click shows the JS Panel menu.
  On Windows the choice is saved with that panel; on macOS (where layout elements have no
 settings of their own) it's the default script for every JS Panel without a `script=` in the
 layout.

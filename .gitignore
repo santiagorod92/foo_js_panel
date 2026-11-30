@@ -16,3 +16,4 @@ __pycache__/
 *.pyc
 graphify-out/
 .DS_Store
+tests/scripts/textdisplay.js

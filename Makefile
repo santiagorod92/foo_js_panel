@@ -1,5 +1,5 @@
 .PHONY: help build build-arm64ec build-x86 build-all deploy launch run kill clean check-portable test win-test \
-	mac-build mac-local mac-smoke mac-demo mac-restore render theme-check themes-check jsp3-check mac-shot mac-click ui-smoke win11-arm win11-arm-deploy win11-arm-test win11-arm-smoke win11-arm-menus win11-arm-images win11-arm-wheel win11-arm-audio mac-vm-audio win11-arm-dragdrop win11-arm-dragdrop-windowless mac-dragdrop win11-arm-jsp3 mac-jsp3 win11-arm-wsh mac-wsh mac-vm-wsh win11-arm-reload mac-reload win11-arm-editor mac-import win11-arm-import mac-vm mac-vm-smoke mac-vm-jsp3 mac-vm-reload mac-vm-menus mac-vm-layout mac-vm-editor mac-windowless mac-vm-windowless mac-vm-catrox win11-arm-catrox win11-arm-windowless
+	mac-build mac-local mac-smoke mac-demo mac-restore render theme-check themes-check jsp3-check mac-shot mac-click ui-smoke win11-arm win11-arm-deploy win11-arm-test win11-arm-smoke win11-arm-menus win11-arm-images win11-arm-wheel win11-arm-audio mac-vm-audio win11-arm-dragdrop win11-arm-dragdrop-windowless mac-dragdrop win11-arm-jsp3 mac-jsp3 win11-arm-wsh mac-wsh mac-vm-wsh win11-arm-reload mac-reload win11-arm-editor mac-import win11-arm-import mac-vm mac-vm-smoke mac-vm-jsp3 mac-vm-reload mac-vm-menus mac-vm-layout mac-vm-editor mac-windowless mac-vm-windowless mac-vm-catrox win11-arm-catrox win11-arm-windowless mac-vm-textdisplay win11-arm-textdisplay
 
 help:
 	@echo "foo_js_panel — make targets"
@@ -38,6 +38,7 @@ help:
 	@echo "  mac-vm-editor     the same: a script opens its own editor (window.EditScript), with a screenshot"
 	@echo "  mac-windowless / mac-vm-windowless / win11-arm-windowless   a windowless JS Panel drawn by Panels UI, clicked and typed into"
 	@echo "  mac-vm-catrox / win11-arm-catrox   import CaTRoX (make themes-check THEMES=catrox first) through Panels UI in a VM"
+	@echo "  mac-vm-textdisplay / win11-arm-textdisplay   the built-in Text display sample with a long text: wraps, scrollbar, wheel"
 	@echo "  mac-vm-<cmd>      any terminal-mac.sh command: -status, -shot, -ssh, -view, -fb2k ARGS='log 60 ERROR', ..."
 	@echo ""
 	@echo "  Windows 11 ARM VM on an Apple Silicon Mac (../foo_navidrome/scripts/win11-arm.sh, set up from foo_navidrome):"
@@ -164,6 +165,10 @@ mac-vm-jsp3: mac-build
 	$(MAKE) -C $(PUI_ROOT) mac-build
 	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm jsp3
 
+mac-vm-textdisplay: mac-build
+	$(MAKE) -C $(PUI_ROOT) mac-build
+	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm textdisplay
+
 mac-vm-wsh: mac-build
 	$(MAKE) -C $(PUI_ROOT) mac-build
 	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm wsh
@@ -267,6 +272,10 @@ mac-reload: mac-build
 win11-arm-jsp3:
 	WIN_ARCH=$(ARCH) ./build.sh
 	WIN11_ARM=$(WIN11_ARM) ARCH=$(ARCH) ./scripts/ui-test.sh win11-arm jsp3
+
+win11-arm-textdisplay:
+	WIN_ARCH=$(ARCH) ./build.sh
+	WIN11_ARM=$(WIN11_ARM) ARCH=$(ARCH) ./scripts/ui-test.sh win11-arm textdisplay
 
 mac-jsp3: mac-build
 	./scripts/ui-test.sh mac jsp3

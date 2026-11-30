@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 usage() {
   cat <<'USAGE'
-Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox)
+Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay)
        scripts/ui-test.sh win11-arm catrox
        scripts/ui-test.sh win11-arm menus|images|wheel|editor
 Runs tests/scripts/smoke.js in a real foobar2000, hosted by Panels UI through the
@@ -35,6 +35,9 @@ reload runs a copy of tests/scripts/reload.js, changes it on disk while foobar20
 that the panels reload it by themselves (Reload scripts when their files change).
 jsp3 runs tests/scripts/jsp3.js, a JScript Panel 3 style script (preprocessor header, the bundled
 lodash, string fonts, WriteText, Clear, centre/radius ellipses) and takes a screenshot.
+textdisplay builds tests/scripts/textdisplay.js from the built-in Text display sample (src/core/sample_script.cpp)
+with 40 long lines of text and tests/scripts/textdisplay-hook.js, which logs its line count and scrollbar, scrolls
+with the wheel and logs the new offset.
 wsh runs tests/scripts/wsh.js, a WSH Panel Mod style script (@feature header, GetColorDUI,
 GetSysColor, VBArrays, Enumerator, a timer object with on_timer, a style text render, the
 lowercase MeasureString fields), asserts that reading a name JS Panel lacks is logged, and takes a
@@ -68,9 +71,18 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="$1"
 SCENARIO="${2:-smoke}"
-case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
+case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
 SHOTS="$REPO/build/ui-test"
 mkdir -p "$SHOTS"
+if [ "$SCENARIO" = textdisplay ]; then
+  td_text='[%title%]$crlf()$crlf()'
+  for i in $(seq 1 40); do td_text+="Line $i of the JS Panel text display check, long enough to wrap in a narrow panel\$crlf()"; done
+  { awk '/kTextDisplay = R"JS\(/{f=1;next} f&&/^\)JS";/{exit} f' "$REPO/src/core/sample_script.cpp" |
+      TD_TEXT="$td_text" perl -0pe 's/String\.raw`.*?`;/"String.raw`$ENV{TD_TEXT}`;"/se'
+    cat "$REPO/tests/scripts/textdisplay-hook.js"; } > "$REPO/tests/scripts/textdisplay.js"
+  grep -q 'Line 40 of' "$REPO/tests/scripts/textdisplay.js" || { echo "couldn't build tests/scripts/textdisplay.js" >&2; exit 1; }
+fi
+TEXTDISPLAY_EXPECT=('foo_js_panel .* QuickJS' 'textdisplay: lines=[4-9][0-9] bar=true max=[1-9]' 'textdisplay: scrolled offset=[1-9][0-9]* first=')
 ACTIVE_SKIN='cfg_var.2A7E4C11-8B3F-4D6A-9E52-1C8F3A6B0D24'
 DEFAULT_SCRIPT='cfg_var.4876F6EE-F0D3-47D7-BFA4-58D677FC9ADF'
 VERBOSE='cfg_var.BBE2ECF8-9204-42D9-A7F1-0D5293B95080'
@@ -248,6 +260,7 @@ mac_smoke() {
   [ "$SCENARIO" = windowless ] && ready='windowless: timer ok' && EXPECT=("${WINDOWLESS_EXPECT[@]}")
   [ "$SCENARIO" = menus ] && ready='menus: showing' && EXPECT=("${MENUS_EXPECT[@]}")
   [ "$SCENARIO" = audio ] && ready='audio: level' && EXPECT=("${AUDIO_EXPECT[@]}")
+  [ "$SCENARIO" = textdisplay ] && ready='textdisplay: scrolled' && EXPECT=("${TEXTDISPLAY_EXPECT[@]}")
   [ "$SCENARIO" = layout ] && ready='layout: default' && EXPECT=('foo_js_panel .* QuickJS' 'layout: A [0-9]+' 'layout: B [0-9]+' 'layout: default [0-9]+')
   for _ in $(seq 1 60); do
     log="$(mac_log)"
@@ -570,6 +583,10 @@ win11_arm_smoke() {
     EXPECT=("${JSP3_EXPECT[@]}")
     wait_log 'jsp3: paint' || true
     "$vm" shot "$SHOTS/win11-arm-$arch-jsp3.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-jsp3.png"
+  elif [ "$SCENARIO" = textdisplay ]; then
+    EXPECT=("${TEXTDISPLAY_EXPECT[@]}")
+    wait_log 'textdisplay: scrolled' || true
+    "$vm" shot "$SHOTS/win11-arm-$arch-textdisplay.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-textdisplay.png"
   elif [ "$SCENARIO" = wsh ]; then
     EXPECT=("${WSH_EXPECT[@]}")
     wait_log 'wsh: timer' || true

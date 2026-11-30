@@ -2352,6 +2352,57 @@ TEST("samples: the seekbar seeks and sets the volume") {
     CHECK(!e.failed());
 }
 
+std::string text_display_tf() {
+    const std::string src = sample_named("text_display.js").source;
+    const size_t from = src.find("String.raw`") + 11, to = src.find("`;", from);
+    std::string tf;
+    for (char ch : src.substr(from, to - from))
+        if (ch != '\n' && ch != '\r') tf += ch;
+    return tf;
+}
+
+TEST("samples: the text display wraps, keeps empty lines and scrolls with the wheel and its scrollbar") {
+    t::FakeHost host;
+    host.playing = true;
+    host.playingTrack = t::track("/p");
+    std::string text;
+    for (int i = 1; i <= 30; ++i) text += "line" + std::to_string(i) + "\n";
+    host.fields[text_display_tf()] = text;
+    JsEngine e(host);
+    CHECK(e.load(sample_named("text_display.js").source, "text_display.js"));
+    e.resize(300, 100);
+    auto frame = [&] { t::RecordingCanvas c; e.paint(c); return c; };
+    CHECK(has_prefix(frame(), "text \"line1\" 8,8,"));
+    e.wheel(-1);
+    CHECK(has_prefix(frame(), "text \"line4\" 8,8,"));
+    e.mouse(Mouse::LeftDown, 295, 20, 1);
+    e.mouse(Mouse::Move, 295, 93, 1);
+    e.mouse(Mouse::LeftUp, 295, 93, 0);
+    CHECK(has_prefix(frame(), "text \"line30\" 8,80,"));
+    e.mouse(Mouse::LeftDown, 295, 10, 1);
+    e.mouse(Mouse::LeftUp, 295, 10, 0);
+    CHECK(has_prefix(frame(), "text \"line17\" 8,12,"));
+    host.fields[text_display_tf()] = "a\n\nb\n" + std::string(60, 'w').replace(30, 1, " ");
+    e.invoke("on_metadb_changed", {});
+    t::RecordingCanvas c = frame();
+    CHECK(has_prefix(c, "text \"b\" 8,32,"));
+    CHECK(has_prefix(c, "text \"" + std::string(30, 'w') + "\" 8,44,") || has_prefix(c, "text \"" + std::string(30, 'w') + " \" 8,44,"));
+    CHECK(has_prefix(c, "text \"" + std::string(29, 'w') + "\" 8,56,"));
+    host.playing = false;
+    host.playingTrack = nullptr;
+    e.invoke("on_playback_stop", { 0 });
+    CHECK(has_prefix(frame(), "text \"Nothing playing or selected\""));
+    CHECK(!e.mouse(Mouse::RightUp, 10, 10, 4));
+    CHECK(host.shownMenu.empty());
+    host.menuChoice = [](const Menu& m) { return m.size() > 1 ? m[1].id : 0; };
+    CHECK(e.mouse(Mouse::RightUp, 10, 10, 0));
+    CHECK_EQ(host.shownMenu[0].text, std::string("Edit text…"));
+    CHECK(!host.shownMenu[1].checked);
+    CHECK(e.mouse(Mouse::RightUp, 10, 10, 0));
+    CHECK(host.shownMenu[1].checked);
+    CHECK(!e.failed());
+}
+
 TEST("engine: utils.CheckFont asks the canvas whether the face exists") {
     t::FakeHost host;
     host.missingFonts = { "Nope Sans" };
