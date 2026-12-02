@@ -336,7 +336,8 @@ let source = '', lines = [], wrapKey = '', lineH = 16, offset = 0, dragFrom = nu
 
 function colour(i) { return window.GetColourDUI(i); }
 function font() { return window.GetFontDUI(0) || gdi.Font('Segoe UI', 14, 0); }
-function track() { return followSelected ? fb.GetFocusItem() || fb.GetNowPlaying() : fb.GetNowPlaying() || fb.GetFocusItem(); }
+function selected() { return fb.GetSelection() || fb.GetFocusItem(); }
+function track() { return followSelected ? selected() || fb.GetNowPlaying() : fb.GetNowPlaying() || selected(); }
 
 function refresh(keepOffset) {
     const h = track(), playing = fb.GetNowPlaying();
@@ -435,6 +436,7 @@ function on_playback_stop(reason) { if (reason !== 2) refresh(false); }
 function on_playback_dynamic_info_track() { refresh(true); }
 function on_item_focus_change() { if (followSelected || !fb.IsPlaying) refresh(false); }
 function on_playlist_switch() { if (followSelected || !fb.IsPlaying) refresh(false); }
+function on_selection_changed() { if (followSelected || !fb.IsPlaying) refresh(false); }
 function on_metadb_changed() { refresh(true); }
 function on_font_changed() { wrapKey = ''; window.Repaint(); }
 function on_colours_changed() { window.Repaint(); }

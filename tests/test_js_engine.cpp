@@ -2400,6 +2400,14 @@ TEST("samples: the text display wraps, keeps empty lines and scrolls with the wh
     CHECK(!host.shownMenu[1].checked);
     CHECK(e.mouse(Mouse::RightUp, 10, 10, 0));
     CHECK(host.shownMenu[1].checked);
+    host.playing = true;
+    host.playingTrack = t::track("/p");
+    host.uiSelection = { t::track("/library", { { text_display_tf(), "from the library" } }) };
+    e.invoke("on_selection_changed", {});
+    CHECK(!has_prefix(frame(), "text \"from the library\""));
+    CHECK(e.mouse(Mouse::RightUp, 10, 10, 0));
+    e.invoke("on_selection_changed", {});
+    CHECK(has_prefix(frame(), "text \"from the library\" 8,8,"));
     CHECK(!e.failed());
 }
 

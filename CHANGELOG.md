@@ -3,6 +3,12 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.12.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.12.0...v1.12.1) (2026-12-02)
+
+### Fixed
+- *Samples › Text display*: *Follow the selected track* follows foobar2000's selection wherever it
+  was made (Album List, Facets, Library Search…), not only the playlist's focused track.
+
 ## [1.12.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.11.1...v1.12.0) (2026-11-30)
 
 ### Added

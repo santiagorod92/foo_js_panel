@@ -47,6 +47,7 @@ body:
       label: Platform
       options:
         - Windows (x64)
+        - Windows (x86, 32-bit)
         - Windows on ARM
         - macOS
         - Windows under Wine (Linux)

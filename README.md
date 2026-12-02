@@ -113,7 +113,7 @@ Right-click it:
   scroll with the wheel or the scrollbar, whose thumb drags and whose track pages). Its text is the
   title formatting at the top of the script: right-click › *Edit text…* opens it in the editor (line
   breaks there are ignored, use `$crlf()`); *Follow the selected track* picks the selection over the
-  playing track. Shift+right-click shows the JS Panel menu.
+  playing track, wherever it was made (playlist, Album List, Facets, Library Search…). Shift+right-click shows the JS Panel menu.
  On Windows the choice is saved with that panel; on macOS (where layout elements have no
 settings of their own) it's the default script for every JS Panel without a `script=` in the
 layout.
