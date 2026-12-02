@@ -348,18 +348,55 @@ HttpResponse run_http(const HttpRequest& r, abort_callback& abort) {
     return out;
 }
 
-std::string sample_path(const Sample& sample) {
-    const std::string dir = std::string(filesystem::g_get_native_path(core_api::pathInProfile("foo_js_panel")).c_str()) + kPathSep + "samples";
-    const std::string path = dir + kPathSep + sample.file;
-    std::error_code ec;
-    std::filesystem::create_directories(fs_path(dir), ec);
-    if (std::filesystem::exists(fs_path(path), ec)) return path;
-    std::string source = sample.source;
-    if (!source.empty() && source[0] == '\n') source.erase(0, 1);
-    if (!write_file(path, source)) {
+std::string samples_dir() {
+    return std::string(filesystem::g_get_native_path(core_api::pathInProfile("foo_js_panel")).c_str()) + kPathSep + "samples";
+}
+
+std::string written_samples_file() { return samples_dir() + kPathSep + ".written"; }
+
+bool write_sample(const Sample& sample, SampleHashes& written) {
+    const std::string path = samples_dir() + kPathSep + sample.file;
+    const std::string text = sample_text(sample);
+    if (!write_file(path, text)) {
         log::warn("js", "can't write the sample " + path);
-        return {};
+        return false;
     }
+    written[sample.file] = sample_hash(text);
+    return true;
+}
+
+void refresh_samples() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    std::error_code ec;
+    if (!std::filesystem::exists(fs_path(samples_dir()), ec)) return;
+    SampleHashes written = parse_sample_hashes(read_file(written_samples_file()));
+    const SampleHashes before = written;
+    for (const Sample& sample : samples()) {
+        const std::string path = samples_dir() + kPathSep + sample.file;
+        if (!std::filesystem::exists(fs_path(path), ec)) continue;
+        switch (classify_sample_copy(sample, read_file(path), written)) {
+        case SampleCopy::Current: written[sample.file] = sample_hash(sample_text(sample)); break;
+        case SampleCopy::Stale:
+            if (write_sample(sample, written)) log::info("js", "sample updated to this version: " + label(path));
+            break;
+        case SampleCopy::Edited: log::info("js", "sample kept, it was edited: " + label(path)); break;
+        }
+    }
+    if (written != before && !write_file(written_samples_file(), format_sample_hashes(written)))
+        log::warn("js", "can't write " + label(written_samples_file()));
+}
+
+std::string sample_path(const Sample& sample) {
+    std::error_code ec;
+    std::filesystem::create_directories(fs_path(samples_dir()), ec);
+    refresh_samples();
+    const std::string path = samples_dir() + kPathSep + sample.file;
+    if (std::filesystem::exists(fs_path(path), ec)) return path;
+    SampleHashes written = parse_sample_hashes(read_file(written_samples_file()));
+    if (!write_sample(sample, written)) return {};
+    if (!write_file(written_samples_file(), format_sample_hashes(written))) log::warn("js", "can't write " + label(written_samples_file()));
     return path;
 }
 
@@ -608,6 +645,7 @@ void Panel::reload() {
     m_surface.set_tooltip({}, false, 0);
     m_tf.clear();
     load_fonts();
+    refresh_samples();
     m_engine = std::make_unique<JsEngine>(*this);
     std::string source;
     if (m_path.empty()) source = sample_script();

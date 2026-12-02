@@ -2311,6 +2311,37 @@ const Sample& sample_named(const std::string& file) {
     return samples().front();
 }
 
+std::string replaced(std::string s, const std::string& from, const std::string& to) {
+    const size_t at = s.find(from);
+    if (at != std::string::npos) s.replace(at, from.size(), to);
+    return s;
+}
+
+TEST("samples: copies written by an older version are refreshed, edited ones are kept") {
+    const Sample& td = sample_named("text_display.js");
+    const std::string now = sample_text(td);
+    CHECK(now.front() != '\n');
+    std::string v1120 = replaced(now,
+        "function selected() { return fb.GetSelection() || fb.GetFocusItem(); }\n"
+        "function track() { return followSelected ? selected() || fb.GetNowPlaying() : fb.GetNowPlaying() || selected(); }\n",
+        "function track() { return followSelected ? fb.GetFocusItem() || fb.GetNowPlaying() : fb.GetNowPlaying() || fb.GetFocusItem(); }\n");
+    v1120 = replaced(v1120, "function on_selection_changed() { if (followSelected || !fb.IsPlaying) refresh(false); }\n", "");
+    CHECK(v1120 != now);
+    CHECK_EQ(sample_hash(v1120), 0x9362905655822877ull);
+    CHECK(classify_sample_copy(td, now, {}) == SampleCopy::Current);
+    CHECK(classify_sample_copy(td, v1120, {}) == SampleCopy::Stale);
+    CHECK(classify_sample_copy(td, replaced(v1120, "\n", "\r\n"), {}) == SampleCopy::Stale);
+    const std::string edited = replaced(v1120, "[%title%$crlf()]", "[%title% - %rating%$crlf()]");
+    CHECK(classify_sample_copy(td, edited, {}) == SampleCopy::Edited);
+    CHECK(classify_sample_copy(td, edited, { { "text_display.js", sample_hash(edited) } }) == SampleCopy::Stale);
+    CHECK(classify_sample_copy(td, v1120, { { "text_display.js", sample_hash(edited) } }) == SampleCopy::Edited);
+    CHECK(classify_sample_copy(td, now, { { "text_display.js", 1 } }) == SampleCopy::Current);
+    for (const Sample& s : samples()) CHECK(classify_sample_copy(s, sample_text(s), {}) == SampleCopy::Current);
+    const SampleHashes hashes = { { "a.js", 0x0123456789abcdefull }, { "text_display.js", 0x9362905655822877ull } };
+    CHECK(parse_sample_hashes(format_sample_hashes(hashes)) == hashes);
+    CHECK(parse_sample_hashes("a.js 00000000000000ff\r\nbroken\n zz 1\nb.js nothex\n") == (SampleHashes{ { "a.js", 0xffull } }));
+}
+
 TEST("samples: the playlist selects, plays, removes and takes drops") {
     t::FakeHost host;
     host.playlistItems[0] = { t::track("/a/1"), t::track("/a/2"), t::track("/a/3") };

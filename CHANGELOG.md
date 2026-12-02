@@ -3,6 +3,13 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.12.2](https://github.com/santiagorod92/foo_js_panel/compare/v1.12.1...v1.12.2) (2026-12-02)
+
+### Fixed
+- *Samples*: a sample copied to `<profile>/foo_js_panel/samples/` by an earlier version is now
+  updated when JS Panel ships a newer one, so fixes reach it (1.12.1's *Follow the selected track*
+  fix never reached a Text display picked on 1.12.0). A sample you edited is kept as it is.
+
 ## [1.12.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.12.0...v1.12.1) (2026-12-02)
 
 ### Fixed

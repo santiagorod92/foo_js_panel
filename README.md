@@ -105,7 +105,8 @@ Right-click it:
   `%fb2k_profile_path%…`), and so are its panel properties, so a portable install synced between
   computers (Dropbox and the like) finds both wherever the folder sits.
 - **Samples** switches the panel to a ready-made script, copied to
-  `<profile>/foo_js_panel/samples/` so you can edit it (a copy you already have is kept):
+  `<profile>/foo_js_panel/samples/` so you can edit it. A copy you haven't edited is updated when JS
+  Panel ships a newer version of that sample; one you edited is kept as it is:
   **Now playing**, **Album art** (the playing or focused track's cover), **Playlist** (the active
   playlist: click, Ctrl/Shift+click, double-click or Enter plays, Delete removes, arrows, the
   wheel, drag tracks out and drop tracks or files in), **Seekbar and volume** and **Text display**

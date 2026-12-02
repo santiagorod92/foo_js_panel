@@ -1,4 +1,6 @@
 #include "sample_script.h"
+#include <cstdio>
+#include <cstdlib>
 
 namespace jsp {
 
@@ -454,6 +456,72 @@ const std::vector<Sample>& samples() {
         { "Text display", "text_display.js", kTextDisplay },
     };
     return list;
+}
+
+std::string sample_text(const Sample& sample) {
+    std::string text = sample.source;
+    if (!text.empty() && text[0] == '\n') text.erase(0, 1);
+    return text;
+}
+
+unsigned long long sample_hash(std::string_view text) {
+    unsigned long long h = 1469598103934665603ull;
+    for (unsigned char c : text) {
+        if (c == '\r') continue;
+        h ^= c;
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+namespace {
+
+const std::multimap<std::string_view, unsigned long long> kShippedBeforeRecords = {
+    { "now_playing.js", 0xe9efede7888d66dcull },
+    { "album_art.js", 0x550ffa52ca4c156dull },
+    { "playlist.js", 0x725a20f8775ecdaaull },
+    { "seekbar.js", 0x305c6ec11865078dull },
+    { "text_display.js", 0x9362905655822877ull },
+    { "text_display.js", 0x8398bc3f8dbf3588ull },
+};
+
+}
+
+SampleCopy classify_sample_copy(const Sample& sample, std::string_view content, const SampleHashes& written) {
+    const unsigned long long h = sample_hash(content);
+    if (h == sample_hash(sample_text(sample))) return SampleCopy::Current;
+    auto it = written.find(sample.file);
+    if (it != written.end()) return it->second == h ? SampleCopy::Stale : SampleCopy::Edited;
+    auto [from, to] = kShippedBeforeRecords.equal_range(sample.file);
+    for (; from != to; ++from)
+        if (from->second == h) return SampleCopy::Stale;
+    return SampleCopy::Edited;
+}
+
+SampleHashes parse_sample_hashes(std::string_view text) {
+    SampleHashes out;
+    while (!text.empty()) {
+        const size_t end = text.find('\n');
+        std::string_view line = text.substr(0, end);
+        text = end == std::string_view::npos ? std::string_view() : text.substr(end + 1);
+        const size_t sp = line.find(' ');
+        if (sp == std::string_view::npos || sp == 0) continue;
+        const std::string hex(line.substr(sp + 1));
+        char* stop = nullptr;
+        const unsigned long long h = std::strtoull(hex.c_str(), &stop, 16);
+        if (stop != hex.c_str() && (*stop == '\0' || *stop == '\r')) out[std::string(line.substr(0, sp))] = h;
+    }
+    return out;
+}
+
+std::string format_sample_hashes(const SampleHashes& hashes) {
+    std::string out;
+    char hex[20];
+    for (const auto& [file, h] : hashes) {
+        snprintf(hex, sizeof hex, "%016llx", h);
+        out += file + " " + hex + "\n";
+    }
+    return out;
 }
 
 }

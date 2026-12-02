@@ -374,6 +374,12 @@ anything repo-specific stays in the repo's own sections.
   a BOM; every text read goes through it (`Panel::read_text_file`, `native.readText` for FSO,
   `render_script`). Writes stay UTF-8 (FSO's Unicode flag is ignored), which the same reader reads
   back.
+- **Sample copies:** *Samples* copies a sample to `<profile>/foo_js_panel/samples/` for editing, and
+  `refresh_samples` (once per process, from `Panel::reload`) rewrites a copy nobody edited when the built-in
+  source changes: `classify_sample_copy` (SDK-free, tested) compares the copy's hash (FNV-1a, CR ignored)
+  with the current source, the hash recorded in `samples/.written` when we wrote it, and
+  `kShippedBeforeRecords` (every version shipped up to 1.12.1, before the record existed, taken from the
+  tags; frozen, never extended). Anything else is the user's edit and is kept.
 - **Edit script:** `Surface::open_editor` (one editor window per panel, closed with it; Windows
   `win_editor.cpp` = RichEdit (see Editor colours), macOS `NSTextView` in `mac_element.mm`). Applying writes
   the file and reloads; the built-in sample is saved as `<profile>/foo_js_panel/script[-N].js`.
