@@ -120,6 +120,14 @@ anything repo-specific stays in the repo's own sections.
   `--arch x86,x86_64,aarch64`), static `/MT` CRT, x64 + x86. Release builds also include ARM64EC:
   foo_ui_panels and foo_js_panel build it with clang-cl, foo_navidrome with MSBuild in CI. macOS ships as a
   universal bundle, and the x86_64 slice must stay (the VM guest is Intel).
+- **macOS CI runner:** the release-path mac jobs (foo_js_panel/foo_ui_panels `build-mac` on push +
+  `release-mac`, foo_navidrome's `build-mac`) run on the owner's MacBook, labels `[self-hosted, macOS,
+  ARM64, mac-local]`: hosted macOS arm64 runners often went unassigned for 15 min and got cancelled.
+  PRs stay on `macos-latest`, and fork PR workflows need approval for every external contributor, since
+  a PR runs its own workflow and could target the Mac. foo_navidrome's `scripts/mac-runner.sh
+  install|status|remove` sets it up: a hidden `ghrunner` user (no admin, so no `sudo` in a job; Xcode via
+  `DEVELOPER_DIR`), one runner per repo as a LaunchDaemon. Jobs wipe the persistent workspace first. A
+  job waits while the Mac is off or asleep.
 - **Version:** `scripts/version.sh` is the same resolver in every repo: env override
   (`PUI_VERSION` / `NAVIDROME_VERSION` / `JSP_VERSION`) → `git describe` against `v*` → `version.txt`
   (`export-subst`). No version is kept by hand. CI checks out with `fetch-depth: 0`. Run

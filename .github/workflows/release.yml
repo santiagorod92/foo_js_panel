@@ -97,8 +97,12 @@ jobs:
   release-mac:
     needs: release
     if: needs.release.outputs.released_version != '' && needs.release.outputs.has_mac != 'true'
-    runs-on: macos-latest
+    runs-on: [self-hosted, macOS, ARM64, mac-local]
     steps:
+      - name: Clean the self-hosted workspace
+        if: runner.environment == 'self-hosted'
+        run: find . -mindepth 1 -delete
+
       - name: Checkout the release tag
         uses: actions/checkout@v7
         with:

@@ -191,10 +191,14 @@ jobs:
   build-mac:
     needs: version
     if: ${{ !cancelled() }}
-    runs-on: macos-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64","mac-local"]') }}
     env:
       JSP_VERSION: ${{ needs.version.outputs.next_version }}
     steps:
+      - name: Clean the self-hosted workspace
+        if: runner.environment == 'self-hosted'
+        run: find . -mindepth 1 -delete
+
       - name: Checkout foo_js_panel
         uses: actions/checkout@v7
         with:
