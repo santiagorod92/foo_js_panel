@@ -175,8 +175,10 @@ bool zip_package(const std::string& packageDir, std::string& zip, std::string& e
     }
     void* buf = nullptr;
     size_t size = 0;
-    if (ok && mz_zip_writer_finalize_heap_archive(&z, &buf, &size)) zip.assign(static_cast<const char*>(buf), size);
-    else if (ok) {
+    if (ok && mz_zip_writer_finalize_heap_archive(&z, &buf, &size)) {
+        zip.assign(static_cast<const char*>(buf), size);
+        mz_free(buf);
+    } else if (ok) {
         error = "can't finish the zip";
         ok = false;
     }
