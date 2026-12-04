@@ -1,5 +1,6 @@
 #include "editor_console.h"
 
+#include <cctype>
 #include <cstdlib>
 
 namespace jsp {
@@ -62,6 +63,48 @@ std::string EditorConsole::watches(const Eval& eval) const {
     for (size_t i = 0; i < m_watches.size(); ++i)
         out += (i ? "\n" : "") + std::string("#") + std::to_string(i + 1) + "  " + m_watches[i] + " = " + one_line(eval(m_watches[i]));
     return out;
+}
+
+namespace {
+
+bool ident_char(char c) { return std::isalnum((unsigned char)c) || c == '_' || c == '$' || (unsigned char)c >= 0x80; }
+
+}
+
+CompletionQuery completion_query(const std::string& text) {
+    CompletionQuery q;
+    size_t i = text.size();
+    while (i > 0 && ident_char(text[i - 1])) --i;
+    q.prefix = text.substr(i);
+    if (!q.prefix.empty() && std::isdigit((unsigned char)q.prefix[0])) return q;
+    size_t start = i;
+    while (start > 0 && text[start - 1] == '.') {
+        size_t j = start - 1;
+        while (j > 0 && ident_char(text[j - 1])) --j;
+        if (j == start - 1 || std::isdigit((unsigned char)text[j])) return q;
+        start = j;
+    }
+    if (start > 0 && (text[start - 1] == '.' || text[start - 1] == ')' || text[start - 1] == ']')) return q;
+    q.path = i > start ? text.substr(start, i - start - 1) : std::string();
+    q.valid = true;
+    return q;
+}
+
+std::vector<std::string> filter_completions(const std::vector<std::string>& names, const std::string& prefix, std::size_t limit) {
+    const auto lower = [](std::string s) {
+        for (char& c : s) c = (char)std::tolower((unsigned char)c);
+        return s;
+    };
+    const std::string want = lower(prefix);
+    std::vector<std::string> exact, other;
+    for (const std::string& n : names) {
+        if (n == prefix || n.size() < prefix.size()) continue;
+        if (n.compare(0, prefix.size(), prefix) == 0) exact.push_back(n);
+        else if (lower(n.substr(0, prefix.size())) == want) other.push_back(n);
+    }
+    exact.insert(exact.end(), other.begin(), other.end());
+    if (exact.size() > limit) exact.resize(limit);
+    return exact;
 }
 
 }

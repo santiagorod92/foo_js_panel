@@ -22,6 +22,7 @@ constexpr GUID kHotReloadGuid = { 0x3E9A7C21, 0x5B04, 0x4D8F, { 0x9A, 0x61, 0x2C
 constexpr GUID kHotReloadCmdGuid = { 0x6F2D8B40, 0x91C3, 0x4E57, { 0xB2, 0x0A, 0x7D, 0x35, 0xE9, 0x46, 0x0C, 0x81 } };
 constexpr GUID kScaleDpiGuid = { 0x5C2E9B71, 0x0A4D, 0x4F36, { 0x8E, 0x13, 0xB7, 0x62, 0xD9, 0x04, 0x3A, 0xC8 } };
 constexpr GUID kScaleDpiCmdGuid = { 0xA3F07D52, 0x6E19, 0x4B8C, { 0x95, 0x2D, 0x41, 0xC8, 0x7B, 0xE6, 0x10, 0x9F } };
+constexpr GUID kTypingsCmdGuid = { 0x8B41D2E7, 0x3F06, 0x4C9A, { 0xB7, 0x5E, 0x12, 0xA8, 0x6D, 0xF3, 0x09, 0x4C } };
 constexpr GUID kDefaultScriptGuid = { 0x4876F6EE, 0xF0D3, 0x47D7, { 0xBF, 0xA4, 0x58, 0xD6, 0x77, 0xFC, 0x9A, 0xDF } };
 
 cfg_bool cfg_verbose(kVerboseGuid, false);
@@ -61,24 +62,119 @@ public:
 };
 FB2K_SERVICE_FACTORY(ScriptCommands);
 
+class PanelCommandNode : public mainmenu_node_command {
+public:
+    PanelCommandNode(Panel* panel, int id, const std::string& label, const MenuCommand& cmd) : m_panel(panel), m_id(id), m_cmd(cmd) {
+        const auto g = menu_command_guid(label, id);
+        memcpy(&m_guid, g.data(), sizeof m_guid);
+    }
+    void get_display(pfc::string_base& text, t_uint32& flags) override {
+        text = m_cmd.name.c_str();
+        flags = 0;
+    }
+    void execute(service_ptr_t<service_base>) override {
+        for (Panel* p : Panel::live())
+            if (p == m_panel) p->post("on_main_menu_dynamic", { m_id });
+    }
+    GUID get_guid() override { return m_guid; }
+    bool get_description(pfc::string_base& out) override {
+        out = m_cmd.description.c_str();
+        return !m_cmd.description.empty();
+    }
+
+private:
+    Panel* m_panel;
+    int m_id;
+    MenuCommand m_cmd;
+    GUID m_guid{};
+};
+
+class MenuGroupNode : public mainmenu_node_group {
+public:
+    explicit MenuGroupNode(std::string name) : m_name(std::move(name)) {}
+    void get_display(pfc::string_base& text, t_uint32& flags) override {
+        text = m_name.c_str();
+        flags = 0;
+    }
+    t_size get_children_count() override { return m_children.size(); }
+    mainmenu_node::ptr get_child(t_size i) override { return m_children[i]; }
+    std::vector<mainmenu_node::ptr> m_children;
+
+private:
+    std::string m_name;
+};
+
+class PanelCommands : public mainmenu_commands_v2 {
+public:
+    t_uint32 get_command_count() override { return 1; }
+    GUID get_command(t_uint32) override { return { 0x2C7B9E14, 0x8D3A, 0x4F61, { 0xA5, 0x0E, 0x93, 0x1B, 0x6C, 0xD7, 0x42, 0xF8 } }; }
+    void get_name(t_uint32, pfc::string_base& out) override { out = "Panel commands"; }
+    bool get_description(t_uint32, pfc::string_base& out) override {
+        out = "Commands the panels' scripts add with fb.RegisterMainMenuCommand.";
+        return true;
+    }
+    GUID get_parent() override { return kMenuGroupGuid; }
+    bool get_display(t_uint32 i, pfc::string_base& text, t_uint32& flags) override {
+        get_name(i, text);
+        flags = 0;
+        for (Panel* p : Panel::live())
+            if (!p->menu_commands().empty()) return true;
+        return false;
+    }
+    void execute(t_uint32, service_ptr_t<service_base>) override {}
+    bool is_command_dynamic(t_uint32) override { return true; }
+    mainmenu_node::ptr dynamic_instantiate(t_uint32) override {
+        auto root = fb2k::service_new<MenuGroupNode>("Panel commands");
+        std::map<std::string, int> seen;
+        for (Panel* p : Panel::live()) {
+            const auto cmds = p->menu_commands();
+            if (cmds.empty()) continue;
+            std::string label = p->menu_label();
+            if (const int n = ++seen[label]; n > 1) label += " (" + std::to_string(n) + ")";
+            auto group = fb2k::service_new<MenuGroupNode>(label);
+            for (const auto& [id, cmd] : cmds) group->m_children.push_back(fb2k::service_new<PanelCommandNode>(p, id, label, cmd));
+            root->m_children.push_back(group);
+        }
+        return root;
+    }
+};
+FB2K_SERVICE_FACTORY(PanelCommands);
+
+void write_typings() {
+    const std::string dir = profile_dir() + "foo_js_panel" + kPathSep + "typings" + kPathSep;
+    std::error_code ec;
+    std::filesystem::create_directories(fs_path(dir), ec);
+    const std::string text = api_typings(), config = dir + "jsconfig.json";
+    bool ok = !text.empty() && write_file(dir + "jsp.d.ts", text);
+    if (ok && !std::filesystem::exists(fs_path(config), ec))
+        ok = write_file(config, "{\n    \"compilerOptions\": { \"checkJs\": false, \"lib\": [\"es2023\"], \"module\": \"es2022\", \"target\": \"es2022\" },\n"
+                                "    \"include\": [\"jsp.d.ts\", \"../**/*.js\"]\n}\n");
+    const std::string msg = ok ? "Wrote the JS Panel API typings to\n" + dir + "jsp.d.ts\n\nOpen your scripts' folder in VS Code with a jsconfig.json that includes that file (the one written next to it covers the foo_js_panel folder), or add\n/// <reference path=\"" + dir + "jsp.d.ts\" />\nat the top of a script."
+                               : "Couldn't write the typings to " + dir;
+    if (ok) log::info("settings", "typings written to " + dir);
+    else log::warn("settings", "couldn't write typings to " + dir);
+    popup_message::g_show(msg.c_str(), "JS Panel");
+}
+
 class JsPanelMenu : public mainmenu_commands {
 public:
-    enum { kVerbose, kNavidromeLibrary, kHotReload, kScaleDpi, kCopyDiagnostics, kCount };
+    enum { kVerbose, kNavidromeLibrary, kHotReload, kScaleDpi, kCopyDiagnostics, kTypings, kCount };
     t_uint32 get_command_count() override { return kCount; }
     GUID get_command(t_uint32 i) override {
         return i == kVerbose ? kVerboseCmdGuid : i == kNavidromeLibrary ? kNavidromeLibraryCmdGuid : i == kHotReload ? kHotReloadCmdGuid
-             : i == kScaleDpi ? kScaleDpiCmdGuid : kCopyDiagCmdGuid;
+             : i == kScaleDpi ? kScaleDpiCmdGuid : i == kTypings ? kTypingsCmdGuid : kCopyDiagCmdGuid;
     }
     void get_name(t_uint32 i, pfc::string_base& out) override {
         out = i == kVerbose ? "Verbose logging" : i == kNavidromeLibrary ? "Navidrome tracks in the library"
             : i == kHotReload ? "Reload scripts when their files change"
-            : i == kScaleDpi ? "Scale scripts with the display DPI" : "Copy diagnostics";
+            : i == kScaleDpi ? "Scale scripts with the display DPI" : i == kTypings ? "Write API typings for code editors" : "Copy diagnostics";
     }
     bool get_description(t_uint32 i, pfc::string_base& out) override {
         out = i == kVerbose ? "Write INFO lines to foo_js_panel.log in the profile folder."
             : i == kNavidromeLibrary ? "Scripts see foo_navidrome's tracks in fb.GetLibraryItems(), next to the Media Library (applies on restart)."
             : i == kHotReload ? "A panel reloads when its script or a file it includes is saved, from any editor."
             : i == kScaleDpi ? "window.DPI and the AppliedDPI registry value report the display's DPI instead of 96, so scripts that scale by them (JScript Panel 3) size their fonts for the display."
+            : i == kTypings ? "Write jsp.d.ts (every object, class and jsp:ui) and a jsconfig.json to foo_js_panel/typings in the profile, for autocompletion in VS Code and other editors."
                               : "Copy a redacted report (versions, panels, recent log) to paste into a bug report.";
         return true;
     }
@@ -106,6 +202,10 @@ public:
         if (i == kScaleDpi) {
             cfg_scale_dpi = !cfg_scale_dpi.get();
             for (Panel* p : Panel::live()) p->reload_script();
+            return;
+        }
+        if (i == kTypings) {
+            write_typings();
             return;
         }
         const bool ok = ui::copy_to_clipboard(collect_diagnostics());

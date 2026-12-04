@@ -76,17 +76,22 @@ public:
     void stop_timer(int id) override {
         if (hwnd) KillTimer(hwnd, (UINT_PTR)id);
     }
-    std::string choose_script_file() override {
+    std::string choose_file(const jsp::FileChoice& choice) override {
         wchar_t file[MAX_PATH * 4] = {};
+        wcsncpy(file, widen(choice.name).c_str(), std::size(file) - 1);
+        const std::wstring ext = widen(choice.extension), title = widen(choice.title);
+        std::wstring filter;
+        for (const std::wstring& part : { L"*." + ext, L"*." + ext, std::wstring(L"All files"), std::wstring(L"*.*") }) filter += part + L'\0';
         OPENFILENAMEW ofn{};
         ofn.lStructSize = sizeof ofn;
         ofn.hwndOwner = hwnd;
-        ofn.lpstrFilter = L"JavaScript (*.js)\0*.js\0All files\0*.*\0";
+        ofn.lpstrFilter = filter.c_str();
         ofn.lpstrFile = file;
         ofn.nMaxFile = (DWORD)std::size(file);
-        ofn.lpstrTitle = L"Choose a JS Panel script";
-        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        return GetOpenFileNameW(&ofn) ? narrow(file) : std::string();
+        ofn.lpstrTitle = title.c_str();
+        ofn.lpstrDefExt = ext.c_str();
+        ofn.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | (choice.save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+        return (choice.save ? GetSaveFileNameW(&ofn) : GetOpenFileNameW(&ofn)) ? narrow(file) : std::string();
     }
     static HMENU build_menu(const Menu& items) {
         HMENU menu = CreatePopupMenu();

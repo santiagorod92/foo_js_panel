@@ -9,6 +9,11 @@
 
 namespace jsp {
 
+struct FileChoice {
+    bool save = false;
+    std::string title, extension, name;
+};
+
 struct EditorHooks {
     std::function<std::string(const std::string&)> apply;
     std::function<std::string(const std::string&)> check;
@@ -16,6 +21,7 @@ struct EditorHooks {
     std::function<std::string(const std::string&)> evaluate;
     std::function<std::string(const std::string&)> run;
     std::function<std::vector<std::string>()> console_lines;
+    std::function<std::vector<std::string>(const std::string&)> complete;
 };
 
 class Surface {
@@ -25,7 +31,7 @@ public:
     virtual void invalidate_rect(const pui::gfx::Rect& r) = 0;
     virtual void start_timer(int id, int ms) = 0;
     virtual void stop_timer(int id) = 0;
-    virtual std::string choose_script_file() = 0;
+    virtual std::string choose_file(const FileChoice& choice) = 0;
     virtual int popup_menu(int x, int y, const Menu& menu) = 0;
     virtual void set_cursor(int idc) = 0;
     virtual bool input_box(const std::string& prompt, const std::string& caption, std::string& value) = 0;
@@ -88,6 +94,8 @@ public:
     void drop_locations(const std::vector<std::string>& paths, const DropAction& action);
 
     static std::vector<Panel*>& live();
+    std::string menu_label() const;
+    std::map<int, MenuCommand> menu_commands() const;
     static void broadcast(const char* name, const std::vector<Arg>& args = {});
     static void skin_message(const std::string& name, const std::string& text);
     void post(const char* name, std::vector<Arg> args = {});
@@ -111,6 +119,7 @@ public:
     void navidrome_artist_info(const std::string& name, ArtistInfoDone done) override;
     void navidrome_search(const std::string& query, SearchDone done) override;
     void navidrome_lyrics(const TrackPtr& t, LyricsDone done) override;
+    void waveform(const TrackPtr& t, int points, WaveformDone done) override;
     TrackPtr now_playing() override;
     Tracks library_items() override;
     std::string track_path(const TrackPtr& t) override;
@@ -270,6 +279,8 @@ private:
     void invoke(const char* name, const std::vector<Arg>& args = {});
     bool valid(int p);
     void context_menu(int x, int y);
+    void import_package();
+    void export_package();
     std::string current_source();
     titleformat_object::ptr compiled(const std::string& expr);
     void on_now_playing_art(album_art_data::ptr data);

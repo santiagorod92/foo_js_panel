@@ -11,6 +11,14 @@ struct ConsoleReply {
     std::string echo;
 };
 
+struct CompletionQuery {
+    bool valid = false;
+    std::string path, prefix;
+};
+
+CompletionQuery completion_query(const std::string& textBeforeCaret);
+std::vector<std::string> filter_completions(const std::vector<std::string>& names, const std::string& prefix, std::size_t limit = 40);
+
 class EditorConsole {
 public:
     using Eval = std::function<std::string(const std::string&)>;

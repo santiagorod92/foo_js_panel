@@ -292,6 +292,36 @@ void layout(HWND wnd) {
     MoveWindow(GetDlgItem(wnd, IDC_REVERT), pad, y, bw, bh, TRUE);
 }
 
+void complete(HWND wnd, HWND ed) {
+    State* st = state(wnd);
+    if (!st || !st->hooks.complete) return;
+    CHARRANGE sel{};
+    SendMessageW(ed, EM_EXGETSEL, 0, (LPARAM)&sel);
+    const LONG line = (LONG)SendMessageW(ed, EM_EXLINEFROMCHAR, 0, sel.cpMax);
+    const LONG start = (LONG)SendMessageW(ed, EM_LINEINDEX, line, 0);
+    std::wstring before((size_t)std::max<LONG>(0, sel.cpMax - start) + 1, L'\0');
+    TEXTRANGEW range{ { start, sel.cpMax }, before.data() };
+    before.resize((size_t)SendMessageW(ed, EM_GETTEXTRANGE, 0, (LPARAM)&range));
+    const CompletionQuery q = completion_query(narrow(before));
+    const std::vector<std::string> names = q.valid ? filter_completions(st->hooks.complete(q.path), q.prefix) : std::vector<std::string>();
+    if (names.empty()) {
+        MessageBeep(MB_OK);
+        return;
+    }
+    HMENU menu = CreatePopupMenu();
+    for (size_t i = 0; i < names.size(); ++i) AppendMenuW(menu, MF_STRING, i + 1, widen(names[i]).c_str());
+    POINTL at{};
+    SendMessageW(ed, EM_POSFROMCHAR, (WPARAM)&at, sel.cpMax);
+    POINT pt{ at.x, at.y + st->lineHeight };
+    ClientToScreen(ed, &pt);
+    const int id = (int)TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN, pt.x, pt.y, 0, wnd, nullptr);
+    DestroyMenu(menu);
+    if (id <= 0) return;
+    const LONG typed = (LONG)widen(q.prefix).size();
+    SendMessageW(ed, EM_SETSEL, sel.cpMax - typed, sel.cpMax);
+    SendMessageW(ed, EM_REPLACESEL, TRUE, (LPARAM)widen(names[id - 1]).c_str());
+}
+
 LRESULT CALLBACK code_proc(HWND ed, UINT msg, WPARAM wp, LPARAM lp) {
     HWND wnd = GetParent(ed);
     State* st = state(wnd);
@@ -307,9 +337,10 @@ LRESULT CALLBACK code_proc(HWND ed, UINT msg, WPARAM wp, LPARAM lp) {
         if (ctrl && (std::strchr("BEIJLRU125", (int)wp) || wp == VK_OEM_COMMA || wp == VK_OEM_PERIOD)) return 0;
         if (wp == VK_ESCAPE) { DestroyWindow(wnd); return 0; }
         if (wp == VK_F8) { goto_error(wnd); return 0; }
+        if (ctrl && wp == VK_SPACE) { complete(wnd, ed); return 0; }
         if (wp == VK_F6 && GetDlgItem(wnd, IDC_INPUT)) { SetFocus(GetDlgItem(wnd, IDC_INPUT)); return 0; }
     }
-    if (msg == WM_CHAR && GetKeyState(VK_CONTROL) < 0 && (wp == 0x13 || wp == 0x01 || wp == '\n')) return 0;
+    if (msg == WM_CHAR && GetKeyState(VK_CONTROL) < 0 && (wp == 0x13 || wp == 0x01 || wp == '\n' || wp == ' ')) return 0;
     if (msg == WM_PASTE) {
         SendMessageW(ed, EM_PASTESPECIAL, CF_UNICODETEXT, 0);
         return 0;

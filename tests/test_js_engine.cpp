@@ -272,6 +272,114 @@ TEST("engine: include falls back to the component folder, as SMP's samples expec
     CHECK_EQ(host.console_lines.back(), std::string("2"));
 }
 
+TEST("engine: SMP's docs files come built in when the component folder has none") {
+    t::FakeHost host;
+    host.componentPath = "C:\\fb2k\\components\\foo_js_panel\\";
+    host.bundled["docs/Codepages.js"] = "var CharsetMapping = { utf8: 65001 };";
+    host.bundled["docs/Flags.js"] = "var DT_CENTER = 1;";
+    JsEngine e(host);
+    CHECK(e.load("include(fb.ComponentPath + 'docs\\\\Codepages.js'); include('docs/flags.js'); console.log(CharsetMapping.utf8 + DT_CENTER);", "/s/main.js"));
+    CHECK_EQ(host.console_lines.back(), std::string("65002"));
+    CHECK(e.source_files() == std::vector<std::string>{ "/s/main.js" });
+    JsEngine other(host);
+    CHECK(!other.load("include(fb.ComponentPath + 'docs\\\\Callbacks.js');", "/s/main.js"));
+    CHECK_EQ(component_doc_name("/a/b/", "/a/b/x/../docs/Helpers.js"), std::string("docs/Helpers.js"));
+    CHECK_EQ(component_doc_name("/a/b/", "/a/c/docs/Helpers.js"), std::string());
+}
+
+TEST("engine: SMP scripts also get window.DPI and utils' clipboard, CreateFolder and RenamePath") {
+    t::FakeHost host;
+    JsEngine e(host);
+    CHECK(e.load("utils.SetClipboardText('hi'); console.log(window.DPI, utils.GetClipboardText(), typeof utils.CreateFolder, typeof utils.RenamePath);", "/s/main.js"));
+    CHECK_EQ(host.console_lines.back(), std::string("96 hi function function"));
+    CHECK(e.missing_api().empty());
+}
+
+TEST("engine: FbProfiler is a constructor of its own, so a script may wrap it and fb.CreateProfiler together") {
+    t::FakeHost host;
+    JsEngine e(host);
+    CHECK(e.load("const old = FbProfiler; FbProfiler = function (name) { const that = old(name); that.Wrapped = true; return that; };"
+                 "Object.defineProperty(FbProfiler, Symbol.hasInstance, { value: i => i instanceof old });"
+                 "fb.CreateProfiler = name => new FbProfiler(name);"
+                 "const p = fb.CreateProfiler('x'); console.log(p.Name, p.Wrapped, typeof p.Time, p instanceof FbProfiler);", "/s/main.js"));
+    CHECK_EQ(host.console_lines.back(), std::string("x true number true"));
+}
+
+TEST("fb: RegisterMainMenuCommand keeps the panel's commands for the main menu, on_main_menu_dynamic gets the id") {
+    t::FakeHost host;
+    JsEngine e(host);
+    CHECK(e.load("fb.RegisterMainMenuCommand(3, 'Third', 'does three'); fb.RegisterMainMenuCommand(1, 'First');"
+                 "fb.RegisterMainMenuCommand(2, 'Gone'); fb.UnregisterMainMenuCommand(2);"
+                 "function on_main_menu_dynamic(id) { console.log('dyn', id); }", "/s/main.js"));
+    const auto& cmds = e.menu_commands();
+    CHECK_EQ(cmds.size(), (size_t)2);
+    CHECK_EQ(cmds.at(3).name, std::string("Third"));
+    CHECK_EQ(cmds.at(3).description, std::string("does three"));
+    CHECK(cmds.at(1).description.empty());
+    e.invoke("on_main_menu_dynamic", { 3 });
+    CHECK_EQ(host.console_lines.back(), std::string("dyn 3"));
+    JsEngine empty(host);
+    CHECK(!empty.load("fb.RegisterMainMenuCommand(4, '');", "/s/main.js"));
+    CHECK(menu_command_guid("Panel", 1) == menu_command_guid("Panel", 1));
+    CHECK(menu_command_guid("Panel", 1) != menu_command_guid("Panel", 2));
+    CHECK(menu_command_guid("Panel", 1) != menu_command_guid("Other", 1));
+    CHECK_EQ((int)(menu_command_guid("Panel", 1)[7] >> 4), 5);
+}
+
+TEST("utils: GetWaveformAsync resolves peaks and RMS per point, rejects a file the host can't decode") {
+    t::FakeHost host;
+    host.libraryTracks = { t::track("/a.flac"), t::track("/missing.flac") };
+    JsEngine e(host);
+    CHECK(e.load("const lib = fb.GetLibraryItems();"
+                 "utils.GetWaveformAsync(lib.Item(0), 4).then(w => console.log('wave', w.peaks.length, w.peaks[0], w.rms[3]));"
+                 "utils.GetWaveformAsync(lib.Item(1)).catch(err => console.log('err', err.message));", "/s/main.js"));
+    CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("wave 4 0.5 0.25")) != host.console_lines.end());
+    CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("err can't open the file")) != host.console_lines.end());
+    CHECK_EQ(host.waveformPoints, 1000);
+    JsEngine bad(host);
+    CHECK(!bad.load("utils.GetWaveformAsync(fb.GetLibraryItems().Item(0), 0);", "/s/main.js"));
+}
+
+TEST("engine: completions list an object's members (prototypes too) without running getters, and the globals") {
+    t::FakeHost host;
+    JsEngine e(host);
+    CHECK(e.load("var state = { alpha: 1, get boom() { throw new Error('ran'); } }; function on_paint(gr) {}", "/s/main.js"));
+    const auto fbNames = e.completions("fb");
+    CHECK(std::find(fbNames.begin(), fbNames.end(), "GetNowPlaying") != fbNames.end());
+    CHECK(std::find(fbNames.begin(), fbNames.end(), "RegisterMainMenuCommand") != fbNames.end());
+    CHECK(e.completions("state") == (std::vector<std::string>{ "alpha", "boom" }));
+    const auto globals = e.completions("");
+    CHECK(std::find(globals.begin(), globals.end(), "on_paint") != globals.end());
+    CHECK(std::find(globals.begin(), globals.end(), "__jsp") == globals.end());
+    CHECK(e.completions("nope.deeper").empty());
+    CHECK(e.completions("fb.GetNowPlaying(").empty());
+    CHECK(e.missing_api().empty());
+    CHECK(!e.failed());
+}
+
+TEST("engine: api_typings declares the global objects, classes and jsp:ui for editors") {
+    const std::string d = api_typings();
+    CHECK(d.find("interface GdiGraphics {") != std::string::npos);
+    CHECK(d.find("    FillSolidRect(arg0?: any, arg1?: any, arg2?: any, arg3?: any, arg4?: any): any;") != std::string::npos);
+    CHECK(d.find("declare const fb: {") != std::string::npos);
+    CHECK(d.find("    readonly ComponentPath: any;") != std::string::npos);
+    CHECK(d.find("declare function include(") != std::string::npos);
+    CHECK(d.find("declare module 'jsp:ui' {") != std::string::npos);
+    CHECK(d.find("    export class Scrollbar {") != std::string::npos);
+    CHECK(d.find("        scrollTo(offset?: any): any;") != std::string::npos);
+    CHECK(d.find("    export function hit(r?: any, x?: any, y?: any): any;") != std::string::npos);
+    CHECK(d.find("__jsp") == std::string::npos);
+    CHECK(d.find("declare const Intl") == std::string::npos);
+}
+
+TEST("engine: window.DrawMode reads 0 and ignores writes (one drawing backend)") {
+    t::FakeHost host;
+    JsEngine e(host);
+    CHECK(e.load("window.DrawMode = 1; console.log(typeof window.DrawMode, window.DrawMode);", "/s/main.js"));
+    CHECK_EQ(host.console_lines.back(), std::string("number 0"));
+    CHECK(e.missing_api().empty());
+}
+
 TEST("engine: evaluate inspects values in the global scope and never stops the script") {
     t::FakeHost host;
     host.art["stub:0"] = std::make_shared<t::FakeImage>(40, 20);
@@ -1289,6 +1397,31 @@ TEST("dialog_html: MSHTML gets window.dialogArguments and a resizeTo shim after 
     CHECK_EQ(jsp::file_url("C:\\a b\\c.html"), std::string("file:///C:/a%20b/c.html"));
 }
 
+TEST("modules: jsp:ui is built in: Scrollbar, Slider and Button keep their state from mouse events") {
+    t::FakeHost host;
+    JsEngine e(host);
+    CHECK(e.load("import { Scrollbar, Slider, Button, hit } from 'jsp:ui';\n"
+                 "const log = [];\n"
+                 "const sb = new Scrollbar({ onScroll: o => log.push('scroll ' + o) }); sb.set(1000, 100); sb.layout(90, 0, 100);\n"
+                 "sb.wheel(-1, 10); sb.down(95, 5); sb.move(95, 50); sb.up();\n"
+                 "const s = new Slider({ onCommit: v => log.push('commit ' + v) }); s.layout(0, 0, 200, 6); s.down(50, 3); s.move(100, 3); s.up();\n"
+                 "let clicks = 0; const b = new Button({ text: 'Go', onClick: () => ++clicks }); b.layout(10, 10, 40, 20);\n"
+                 "const hovered = b.move(20, 20); b.down(20, 20); b.up(20, 20); b.down(20, 20); b.up(200, 200);\n"
+                 "export function report() { console.log(log.join(','), sb.visible, sb.offset, hovered, clicks, hit({ x: 0, y: 0, w: 2, h: 2 }, 1, 1)); }\n"
+                 "export function on_paint(gr) { sb.paint(gr, 0xff000000); s.paint(gr, 0xff333333, 0xffffffff); b.paint(gr, 0xff000000, 0xff000000); }\n",
+                 "/s/main.js"));
+    e.invoke("report");
+    CHECK_EQ(host.console_lines.back(), std::string("scroll 30,scroll 563,commit 0.5 true 563 true 1 true"));
+    CHECK(e.source_files() == std::vector<std::string>{ "/s/main.js" });
+    e.resize(200, 100);
+    t::RecordingCanvas canvas;
+    e.paint(canvas);
+    CHECK(!e.failed());
+    CHECK(has_op(canvas, "fill_rect_alpha 90,0,10,100 #000000 a24"));
+    JsEngine missing(host);
+    CHECK(!missing.load("import { x } from 'jsp:nope';\n", "/s/main.js"));
+}
+
 TEST("modules: a module script imports relative files, exports its callbacks, records the files for hot reload") {
     t::FakeHost host;
     host.files["/s/lib/a.js"] = "import { b } from '../b.js'; export const a = 'A' + b;";
@@ -1852,6 +1985,18 @@ TEST("globals: setTimeout / setInterval / clear* with extra arguments, new FbMet
     CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("timeout 3")) != host.console_lines.end());
     CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("never")) == host.console_lines.end());
     CHECK_EQ(host.console_lines.back(), std::string("n 4"));
+}
+
+TEST("globals: timer callbacks run with the global object as this, as in browsers and SMP") {
+    t::FakeHost host;
+    JsEngine e(host);
+    CHECK(e.load("'use strict'; const o = { f() { this.hit = (this.hit || 0) + 1; } };"
+                 "setTimeout(o.f, 0); setTimeout(o.f, 0, 1); window.SetTimeout(o.f, 0);"
+                 "function report() { console.log(globalThis.hit, o.hit); }", "/s/main.js"));
+    const auto pending = host.timers;
+    for (const auto& [id, ms] : pending) e.timer(id);
+    e.invoke("report");
+    CHECK_EQ(host.console_lines.back(), std::string("3 undefined"));
 }
 
 TEST("ActiveX: a host can refuse file writes outside an allowed folder") {
@@ -2442,6 +2587,77 @@ TEST("samples: the text display wraps, keeps empty lines and scrolls with the wh
     CHECK(!e.failed());
 }
 
+TEST("samples: the waveform seekbar draws the track's peaks, played part in the accent colour, and seeks on a click") {
+    t::FakeHost host;
+    host.playing = true;
+    host.length = 100;
+    host.time = 50;
+    host.playingTrack = t::track("/p.flac");
+    JsEngine e(host);
+    CHECK(e.load(sample_named("waveform_seekbar.js").source, "waveform_seekbar.js"));
+    CHECK_EQ(host.waveformPoints, 800);
+    e.resize(200, 40);
+    t::RecordingCanvas c;
+    e.paint(c);
+    const auto op_at = [&](const std::string& prefix) {
+        for (const auto& op : c.ops)
+            if (op.rfind(prefix, 0) == 0) return op.substr(prefix.size());
+        return std::string();
+    };
+    CHECK(!op_at("fill_rect 0,11,1,18 ").empty());
+    CHECK(!op_at("fill_rect 0,15,1,10 ").empty());
+    CHECK(!op_at("fill_rect 198,15,1,10 ").empty());
+    CHECK(op_at("fill_rect 0,15,1,10 ") != op_at("fill_rect 198,15,1,10 "));
+    e.mouse(Mouse::LeftDown, 50, 20, 1);
+    e.mouse(Mouse::LeftUp, 50, 20, 0);
+    CHECK(host.seeks.size() == 1 && host.seeks[0] > 24 && host.seeks[0] < 26);
+    host.playingTrack = t::track("/missing.flac");
+    e.invoke("on_playback_new_track", {});
+    t::RecordingCanvas failed;
+    e.paint(failed);
+    CHECK(has_prefix(failed, "text \"No waveform: can't open the file\""));
+    CHECK(!e.failed());
+}
+
+TEST("samples: lyrics parses LRC, follows the playback time, scrolls plain lyrics and asks Navidrome last") {
+    t::FakeHost host;
+    host.playing = true;
+    const std::string tf = "$if3(%syncedlyrics%,%lyrics%,%unsyncedlyrics%,%unsynced lyrics%)";
+    host.playingTrack = t::track("/song.flac", { { tf, "[ar:Someone]\n[offset:+500]\n[00:01.00]One\n[00:03.50][00:09.00]Two\n[00:06.00]Three" } });
+    JsEngine e(host);
+    CHECK(e.load(sample_named("lyrics.js").source, "lyrics.js"));
+    CHECK_EQ(e.evaluate("JSON.stringify(parse_lrc('[00:01.00]One\\n[00:03.50][00:09.00]Two').lines.map(l => l.time))"), std::string("\"[1000,3500,9000]\""));
+    CHECK_EQ(e.evaluate("parse_lrc('Just\\ntext\\n').synced"), std::string("false"));
+    e.resize(300, 100);
+    host.time = 3.2;
+    e.invoke("on_playback_time", { 3.2 });
+    auto frame = [&] { t::RecordingCanvas c; e.paint(c); return c; };
+    CHECK(has_prefix(frame(), "text \"Two\""));
+    const std::string frameTwo = [&] { std::string out; for (const auto& op : frame().ops) if (op.rfind("text \"Two\"", 0) == 0) { out = op; break; } return out; }();
+    CHECK(frameTwo.find(" 8,") != std::string::npos);
+    std::string plain;
+    for (int i = 1; i <= 40; ++i) plain += "row" + std::to_string(i) + "\n";
+    host.playingTrack = t::track("/plain.flac", { { tf, plain } });
+    e.invoke("on_playback_new_track", {});
+    CHECK(has_prefix(frame(), "text \"row1\" 8,8,"));
+    e.wheel(-1);
+    CHECK(!has_prefix(frame(), "text \"row1\" 8,8,"));
+    jsp::LyricsResult ly;
+    ly.found = true;
+    ly.lines = { { 0, "From the server" } };
+    host.navidromeLyrics["navidrome://s1"] = ly;
+    host.library = jsp::LibraryState::Ready;
+    host.playingTrack = t::track("navidrome://s1");
+    e.invoke("on_playback_new_track", {});
+    CHECK(has_prefix(frame(), "text \"From the server\""));
+    CHECK(has_prefix(frame(), "text \"Navidrome\""));
+    host.playingTrack = t::track("/none.flac");
+    host.library = jsp::LibraryState::Missing;
+    e.invoke("on_playback_new_track", {});
+    CHECK(has_prefix(frame(), "text \"No lyrics for this track\""));
+    CHECK(!e.failed());
+}
+
 TEST("engine: utils.CheckFont asks the canvas whether the face exists") {
     t::FakeHost host;
     host.missingFonts = { "Nope Sans" };
@@ -2683,7 +2899,7 @@ TEST("jsp3: the playlist recycler and fb.GetAudioChunk come from the host") {
 
 TEST("jsp3: lodash 3 names, CreateImage, Dispose and GetOtherInfo") {
     t::FakeHost host;
-    host.bundledLodash = "var _ = { mixin(o) { Object.assign(_, o); }, orderBy: () => 'ordered', mapValues: (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)])),"
+    host.bundled["lodash"] = "var _ = { mixin(o) { Object.assign(_, o); }, orderBy: () => 'ordered', mapValues: (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)])),"
                          " groupBy: (c, k) => c.reduce((m, x) => ((m[x[k]] = m[x[k]] || []).push(x), m), {}) };";
     host.playlistItems[0] = { t::track("/music/a.mp3") };
     JsEngine e(host);
@@ -2707,7 +2923,7 @@ TEST("handles: Path is the display path and RawPath the raw one, as in SMP") {
 
 TEST("jsp3: images carry the Path they came from, as JScript Panel 3's album art sample reads it") {
     t::FakeHost host;
-    host.bundledLodash = "var _ = { mixin(o) { Object.assign(_, o); } };";
+    host.bundled["lodash"] = "var _ = { mixin(o) { Object.assign(_, o); } };";
     host.art["/t"] = std::make_shared<t::FakeImage>(7, 7);
     host.art["/c.png"] = std::make_shared<t::FakeImage>(40, 20);
     host.libraryTracks = { t::track("/t"), t::track("/none") };
@@ -2739,7 +2955,7 @@ TEST("jsp3: an import of JScript Panel 3's samples lodash gets the built-in loda
     CHECK_EQ(jsp3_import_name("%fb2k_component_path%samples\\js\\common.js"), std::string("%fb2k_component_path%samples\\js\\common.js"));
     CHECK_EQ(jsp3_import_name("%fb2k_profile_path%lodash.min.js"), std::string("%fb2k_profile_path%lodash.min.js"));
     t::FakeHost host;
-    host.bundledLodash = "var _ = { mixin(o) { Object.assign(_, o); }, forEach(c, f, t) { c.forEach(f, t); } };";
+    host.bundled["lodash"] = "var _ = { mixin(o) { Object.assign(_, o); }, forEach(c, f, t) { c.forEach(f, t); } };";
     host.files["/jsp3/samples/js/lodash.min.js"] = "var _ = { forEach(c, f) { c.forEach(x => f(x)); } };";
     JsEngine e(host);
     CHECK(e.load("// ==PREPROCESSOR==\n// @import \"%fb2k_component_path%samples\\js\\lodash.min.js\"\n// ==/PREPROCESSOR==\n"

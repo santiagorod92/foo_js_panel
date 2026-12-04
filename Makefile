@@ -1,5 +1,5 @@
 .PHONY: help build build-arm64ec build-x86 build-all deploy launch run kill clean check-portable test win-test \
-	mac-build mac-local mac-smoke mac-demo mac-restore render theme-check themes-check jsp3-check mac-shot mac-click ui-smoke win11-arm win11-arm-deploy win11-arm-test win11-arm-smoke win11-arm-menus win11-arm-images win11-arm-wheel win11-arm-audio mac-vm-audio win11-arm-dragdrop win11-arm-dragdrop-windowless mac-dragdrop win11-arm-jsp3 mac-jsp3 win11-arm-wsh mac-wsh mac-vm-wsh win11-arm-reload mac-reload win11-arm-editor mac-import win11-arm-import mac-vm mac-vm-smoke mac-vm-jsp3 mac-vm-reload mac-vm-menus mac-vm-layout mac-vm-editor mac-windowless mac-vm-windowless mac-vm-catrox win11-arm-catrox win11-arm-windowless mac-vm-textdisplay win11-arm-textdisplay
+	mac-build mac-local mac-smoke mac-demo mac-restore render theme-check themes-check jsp3-check mac-shot mac-click ui-smoke win11-arm win11-arm-deploy win11-arm-test win11-arm-smoke win11-arm-menus win11-arm-images win11-arm-wheel win11-arm-audio mac-vm-audio win11-arm-dragdrop win11-arm-dragdrop-windowless mac-dragdrop win11-arm-jsp3 mac-jsp3 win11-arm-wsh mac-wsh mac-vm-wsh win11-arm-reload mac-reload win11-arm-editor mac-import win11-arm-import mac-vm mac-vm-smoke mac-vm-jsp3 mac-vm-reload mac-vm-menus mac-vm-layout mac-vm-editor mac-windowless mac-vm-windowless mac-vm-catrox win11-arm-catrox win11-arm-windowless mac-vm-textdisplay win11-arm-textdisplay mac-vm-features win11-arm-features
 
 help:
 	@echo "foo_js_panel — make targets"
@@ -39,6 +39,7 @@ help:
 	@echo "  mac-windowless / mac-vm-windowless / win11-arm-windowless   a windowless JS Panel drawn by Panels UI, clicked and typed into"
 	@echo "  mac-vm-catrox / win11-arm-catrox   import CaTRoX (make themes-check THEMES=catrox first) through Panels UI in a VM"
 	@echo "  mac-vm-textdisplay / win11-arm-textdisplay   the built-in Text display sample with a long text: wraps, scrollbar, wheel"
+	@echo "  mac-vm-features / win11-arm-features   SMP docs files, jsp:ui, dynamic main menu commands, GetWaveformAsync, API typings"
 	@echo "  mac-vm-<cmd>      any terminal-mac.sh command: -status, -shot, -ssh, -view, -fb2k ARGS='log 60 ERROR', ..."
 	@echo ""
 	@echo "  Windows 11 ARM VM on an Apple Silicon Mac (../foo_navidrome/scripts/win11-arm.sh, set up from foo_navidrome):"
@@ -85,7 +86,7 @@ CC_HOST ?= clang
 check-portable:
 	@set -e; for f in src/core/*.cpp; do \
 	  $(CXX_HOST) -std=c++20 -fsyntax-only -DNDEBUG -isystem $(SDK_ROOT) -isystem $(SDK_ROOT)/foobar2000 \
-	    -Isrc -I$(PANELS_UI_SRC) -Ithird_party/quickjs $$f; \
+	    -Isrc -I$(PANELS_UI_SRC) -Ithird_party/quickjs -Ithird_party/miniz $$f; \
 	done; echo "portable: ok"
 
 test:
@@ -123,10 +124,10 @@ mac-restore:
 
 RENDER_BIN = build/tools/render_script
 QJS_C = third_party/quickjs/dtoa.c third_party/quickjs/libregexp.c third_party/quickjs/libunicode.c third_party/quickjs/quickjs.c
-$(RENDER_BIN): tools/render_script.mm third_party/lodash/lodash.js src/core/js_engine.cpp src/core/theme_patches.cpp src/core/js_engine.h src/core/image_ops.cpp src/core/audio_meters.cpp $(PANELS_UI_SRC)/platform/mac/mac_canvas.mm
+$(RENDER_BIN): tools/render_script.mm third_party/lodash/lodash.js $(wildcard third_party/smp_docs/*.js) src/core/js_engine.cpp src/core/theme_patches.cpp src/core/js_engine.h src/core/image_ops.cpp src/core/audio_meters.cpp src/core/ui_module.cpp $(PANELS_UI_SRC)/platform/mac/mac_canvas.mm
 	@mkdir -p build/tools/qjs
 	@for f in $(QJS_C); do $(CC_HOST) -std=gnu11 -O2 -w -D_GNU_SOURCE -c $$f -o build/tools/qjs/$$(basename $$f .c).o; done
-	$(CXX_HOST) -std=c++20 -O1 -fobjc-arc -DJSP_LODASH_PATH='"$(CURDIR)/third_party/lodash/lodash.js"' -Isrc -I$(PANELS_UI_SRC) -Ithird_party/quickjs tools/render_script.mm src/core/js_engine.cpp src/core/image_ops.cpp src/core/audio_meters.cpp src/core/theme_patches.cpp \
+	$(CXX_HOST) -std=c++20 -O1 -fobjc-arc -DJSP_THIRD_PARTY='"$(CURDIR)/third_party/"' -Isrc -I$(PANELS_UI_SRC) -Ithird_party/quickjs tools/render_script.mm src/core/js_engine.cpp src/core/image_ops.cpp src/core/audio_meters.cpp src/core/theme_patches.cpp src/core/ui_module.cpp \
 	  $(PANELS_UI_SRC)/platform/mac/mac_canvas.mm build/tools/qjs/*.o -framework CoreGraphics -framework CoreText -framework ImageIO \
 	  -framework CoreFoundation -framework Foundation -o $(RENDER_BIN)
 mac-shot:
@@ -168,6 +169,10 @@ mac-vm-jsp3: mac-build
 mac-vm-textdisplay: mac-build
 	$(MAKE) -C $(PUI_ROOT) mac-build
 	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm textdisplay
+
+mac-vm-features: mac-build
+	$(MAKE) -C $(PUI_ROOT) mac-build
+	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm features
 
 mac-vm-wsh: mac-build
 	$(MAKE) -C $(PUI_ROOT) mac-build
@@ -276,6 +281,10 @@ win11-arm-jsp3:
 win11-arm-textdisplay:
 	WIN_ARCH=$(ARCH) ./build.sh
 	WIN11_ARM=$(WIN11_ARM) ARCH=$(ARCH) ./scripts/ui-test.sh win11-arm textdisplay
+
+win11-arm-features:
+	WIN_ARCH=$(ARCH) ./build.sh
+	WIN11_ARM=$(WIN11_ARM) ARCH=$(ARCH) ./scripts/ui-test.sh win11-arm features
 
 mac-jsp3: mac-build
 	./scripts/ui-test.sh mac jsp3

@@ -445,6 +445,247 @@ function on_colours_changed() { window.Repaint(); }
 refresh(false);
 )JS";
 
+const char* const kWaveform = R"JS(
+window.DefineScript('Waveform seekbar', { author: 'JS Panel' });
+const DT_CENTER = 0x1, DT_RIGHT = 0x2, DT_VCENTER = 0x4, DT_SINGLELINE = 0x20, DT_NOPREFIX = 0x800;
+const points = 800, font = gdi.Font('Segoe UI', 12, 0);
+let wave = null, message = '', token = 0, seeking = false, hoverX = -1;
+
+function colour(i) { return window.GetColourDUI(i); }
+function mix(a, b, t) {
+    const c = s => Math.round(((a >> s) & 0xff) * (1 - t) + ((b >> s) & 0xff) * t);
+    return (0xff000000 | (c(16) << 16) | (c(8) << 8) | c(0)) >>> 0;
+}
+function format_time(s) {
+    s = Math.max(0, Math.floor(s));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+function load() {
+    const h = fb.GetNowPlaying(), id = ++token;
+    wave = null;
+    message = h ? 'Reading the waveform…' : 'Nothing playing';
+    window.Repaint();
+    if (!h) return;
+    utils.GetWaveformAsync(h, points).then(w => {
+        if (id !== token) return;
+        wave = w;
+        message = '';
+        window.Repaint();
+    }, err => {
+        if (id !== token) return;
+        message = 'No waveform: ' + err.message;
+        window.Repaint();
+    });
+}
+
+function progress() { return fb.PlaybackLength > 0 ? Math.min(1, fb.PlaybackTime / fb.PlaybackLength) : 0; }
+
+function on_paint(gr) {
+    const w = window.Width, h = window.Height, back = colour(1), text = colour(0), accent = colour(2);
+    gr.FillSolidRect(0, 0, w, h, back);
+    const played = Math.round(progress() * w);
+    if (!wave) {
+        gr.FillSolidRect(0, Math.floor(h / 2), played, 1, accent);
+        gr.GdiDrawText(message, font, mix(text, back, 0.4), 0, 0, w, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        return;
+    }
+    const mid = Math.floor(h / 2), half = Math.max(1, mid - 2), n = wave.peaks.length;
+    const faint = [mix(accent, back, 0.45), mix(text, back, 0.75)], strong = [accent, mix(text, back, 0.45)];
+    for (let x = 0; x < w; x += 2) {
+        const i = Math.min(n - 1, Math.floor(x * n / w)), k = x < played ? 0 : 1;
+        const ph = Math.max(1, Math.round(wave.peaks[i] * half)), rh = Math.max(1, Math.round(wave.rms[i] * half));
+        gr.FillSolidRect(x, mid - ph, 1, ph * 2, faint[k]);
+        gr.FillSolidRect(x, mid - rh, 1, rh * 2, strong[k]);
+    }
+    if (fb.PlaybackLength > 0) {
+        gr.GdiDrawText(format_time(fb.PlaybackTime), font, text, 4, 2, 60, 16, DT_SINGLELINE | DT_NOPREFIX);
+        gr.GdiDrawText(format_time(fb.PlaybackLength), font, text, w - 64, 2, 60, 16, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    if (hoverX >= 0 && fb.PlaybackLength > 0) {
+        gr.FillSolidRect(hoverX, 0, 1, h, text);
+        gr.GdiDrawText(format_time(hoverX / w * fb.PlaybackLength), font, text, Math.min(hoverX + 4, w - 48), h - 18, 44, 16, DT_SINGLELINE | DT_NOPREFIX);
+    }
+}
+
+function seek(x) {
+    if (fb.PlaybackLength > 0) fb.PlaybackTime = Math.max(0, Math.min(1, x / Math.max(1, window.Width))) * fb.PlaybackLength;
+    window.Repaint();
+}
+function on_mouse_lbtn_down(x) { seeking = true; seek(x); }
+function on_mouse_move(x) {
+    hoverX = x;
+    if (seeking) seek(x);
+    else window.Repaint();
+}
+function on_mouse_lbtn_up() { seeking = false; }
+function on_mouse_leave() { hoverX = -1; window.Repaint(); }
+function on_playback_new_track() { load(); }
+function on_playback_stop(reason) { if (reason !== 2) load(); }
+function on_playback_time() { window.Repaint(); }
+function on_playback_seek() { window.Repaint(); }
+function on_colours_changed() { window.Repaint(); }
+load();
+)JS";
+
+const char* const kLyrics = R"JS(
+import { Scrollbar } from 'jsp:ui';
+window.DefineScript('Lyrics', { author: 'JS Panel' });
+const DT_CENTER = 0x1, DT_VCENTER = 0x4, DT_SINGLELINE = 0x20, DT_NOPREFIX = 0x800;
+const tags = fb.TitleFormat('$if3(%syncedlyrics%,%lyrics%,%unsyncedlyrics%,%unsynced lyrics%)');
+const margin = 8;
+const bar = new Scrollbar({ onScroll: () => window.Repaint() });
+let lyrics = { synced: false, lines: [] }, status = '', from = '', token = 0;
+let rows = [], wrapKey = '', lineH = 20, current = -1;
+
+export function parse_lrc(text) {
+    let offset = 0;
+    const timed = [], plain = [];
+    for (const raw of String(text).split(/\r?\n/)) {
+        const off = /^\s*\[offset:\s*([+-]?\d+)\s*\]/i.exec(raw);
+        if (off) { offset = +off[1]; continue; }
+        const stamps = [];
+        let rest = raw.trim(), m;
+        while ((m = /^\[(\d+):(\d+(?:[.:]\d+)?)\]/.exec(rest))) {
+            stamps.push(Math.round((+m[1] * 60 + parseFloat(m[2].replace(':', '.'))) * 1000));
+            rest = rest.slice(m[0].length);
+        }
+        if (stamps.length) for (const t of stamps) timed.push({ time: t, text: rest.trim() });
+        else if (!/^\[[a-z]+:.*\]$/i.test(rest)) plain.push(rest);
+    }
+    if (timed.length) {
+        timed.sort((a, b) => a.time - b.time);
+        for (const l of timed) l.time = Math.max(0, l.time - offset);
+        return { synced: true, lines: timed };
+    }
+    while (plain.length && !plain[plain.length - 1]) plain.pop();
+    while (plain.length && !plain[0]) plain.shift();
+    return { synced: false, lines: plain.map(text => ({ time: -1, text })) };
+}
+
+function colour(i) { return window.GetColourDUI(i); }
+function font() { return window.GetFontDUI(0) || gdi.Font('Segoe UI', 14, 0); }
+function mix(a, b, t) {
+    const c = s => Math.round(((a >> s) & 0xff) * (1 - t) + ((b >> s) & 0xff) * t);
+    return (0xff000000 | (c(16) << 16) | (c(8) << 8) | c(0)) >>> 0;
+}
+
+function show(result, where) {
+    lyrics = result;
+    from = where;
+    status = result.lines.length ? '' : 'No lyrics for this track';
+    wrapKey = '';
+    current = -1;
+    bar.scrollTo(0);
+    tick();
+    window.Repaint();
+}
+
+function lrc_path(h) {
+    const p = h.Path;
+    const dot = p.lastIndexOf('.'), sep = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+    return (dot > sep ? p.slice(0, dot) : p) + '.lrc';
+}
+
+function load() {
+    const h = fb.GetNowPlaying(), id = ++token;
+    lyrics = { synced: false, lines: [] };
+    rows = [];
+    wrapKey = '';
+    if (!h) { status = 'Nothing playing'; window.Repaint(); return; }
+    const file = h.Path ? lrc_path(h) : '';
+    if (file && utils.IsFile(file)) return show(parse_lrc(utils.ReadTextFile(file)), 'file');
+    const tagged = tags.EvalWithMetadb(h);
+    if (tagged.trim()) return show(parse_lrc(tagged), 'tags');
+    if (typeof navidrome === 'undefined' || !navidrome.IsAvailable) return show({ synced: false, lines: [] }, '');
+    status = 'Asking Navidrome…';
+    window.Repaint();
+    navidrome.GetLyricsAsync(h).then(r => {
+        if (id !== token) return;
+        show(r ? { synced: r.Synced, lines: r.Lines.map(l => ({ time: r.Synced ? l.Time : -1, text: l.Text })) } : { synced: false, lines: [] }, 'Navidrome');
+    }, err => {
+        if (id !== token) return;
+        status = 'Navidrome: ' + err.message;
+        window.Repaint();
+    });
+}
+
+function line_at(ms) {
+    let lo = 0, hi = lyrics.lines.length - 1, found = -1;
+    while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (lyrics.lines[mid].time <= ms) { found = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return found;
+}
+
+function tick() {
+    if (!lyrics.synced) return;
+    const at = line_at(fb.PlaybackTime * 1000);
+    if (at !== current) {
+        current = at;
+        window.Repaint();
+    }
+}
+
+function wrap(gr) {
+    const f = font(), w = Math.max(1, window.Width - margin * 2 - bar.width);
+    const key = [token, lyrics.lines.length, w, f.Name, f.Size].join('|');
+    if (key === wrapKey) return;
+    wrapKey = key;
+    lineH = Math.max(1, gr.CalcTextHeight('Ag', f)) + 4;
+    rows = [];
+    lyrics.lines.forEach((l, index) => {
+        if (!l.text) { rows.push({ index, text: '' }); return; }
+        const parts = gr.EstimateLineWrap(l.text, f, w);
+        for (let i = 0; i < parts.length; i += 2) rows.push({ index, text: parts[i] });
+    });
+}
+
+export function on_paint(gr) {
+    const w = window.Width, h = window.Height, f = font(), text = colour(0), back = colour(1);
+    gr.FillSolidRect(0, 0, w, h, back);
+    if (status) {
+        gr.GdiDrawText(status, f, mix(text, back, 0.4), 0, 0, w, h, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        return;
+    }
+    wrap(gr);
+    const tw = w - bar.width;
+    let top;
+    if (lyrics.synced) {
+        const first = Math.max(0, rows.findIndex(r => r.index === Math.max(0, current)));
+        top = Math.round(h / 2 - lineH / 2 - first * lineH);
+    } else {
+        bar.set(rows.length * lineH + margin * 2, h);
+        bar.layout(w - bar.width, 0, h);
+        top = margin - bar.offset;
+    }
+    const dim = mix(text, back, 0.55);
+    rows.forEach((r, i) => {
+        const y = top + i * lineH;
+        if (y + lineH < 0 || y > h || !r.text) return;
+        const c = !lyrics.synced || r.index === current ? text : dim;
+        gr.GdiDrawText(r.text, f, c, margin, y, tw - margin * 2, lineH, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    });
+    if (!lyrics.synced) bar.paint(gr, text);
+    if (from) gr.GdiDrawText(from, gdi.Font('Segoe UI', 10, 0), dim, 0, h - 14, tw - 4, 14, 0x2 | DT_SINGLELINE | DT_NOPREFIX);
+}
+
+export function on_mouse_wheel(step) { if (!lyrics.synced && bar.wheel(step, lineH)) window.Repaint(); }
+export function on_mouse_lbtn_down(x, y) { if (bar.down(x, y)) window.Repaint(); }
+export function on_mouse_move(x, y) { if (bar.move(x, y)) window.Repaint(); }
+export function on_mouse_lbtn_up() { if (bar.up()) window.Repaint(); }
+export function on_playback_new_track() { load(); }
+export function on_playback_stop(reason) { if (reason !== 2) load(); }
+export function on_playback_seek() { tick(); }
+export function on_playback_time() { tick(); }
+export function on_size() { wrapKey = ''; }
+export function on_font_changed() { wrapKey = ''; window.Repaint(); }
+export function on_colours_changed() { window.Repaint(); }
+setInterval(() => { if (fb.IsPlaying && !fb.IsPaused) tick(); }, 100);
+load();
+)JS";
+
 }
 
 const std::vector<Sample>& samples() {
@@ -454,6 +695,8 @@ const std::vector<Sample>& samples() {
         { "Playlist", "playlist.js", kPlaylist },
         { "Seekbar and volume", "seekbar.js", kSeekbar },
         { "Text display", "text_display.js", kTextDisplay },
+        { "Waveform seekbar", "waveform_seekbar.js", kWaveform },
+        { "Lyrics", "lyrics.js", kLyrics },
     };
     return list;
 }

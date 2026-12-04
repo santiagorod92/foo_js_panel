@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 usage() {
   cat <<'USAGE'
-Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay)
+Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay|features)
        scripts/ui-test.sh win11-arm catrox
        scripts/ui-test.sh win11-arm menus|images|wheel|editor
 Runs tests/scripts/smoke.js in a real foobar2000, hosted by Panels UI through the
@@ -38,6 +38,10 @@ lodash, string fonts, WriteText, Clear, centre/radius ellipses) and takes a scre
 textdisplay builds tests/scripts/textdisplay.js from the built-in Text display sample (src/core/sample_script.cpp)
 with 40 long lines of text and tests/scripts/textdisplay-hook.js, which logs its line count and scrollbar, scrolls
 with the wheel and logs the new offset.
+features builds tests/scripts/features.js from the built-in Waveform seekbar sample and tests/scripts/features-hook.js:
+SMP's docs files from fb.ComponentPath (built in), the jsp:ui module, a fb.RegisterMainMenuCommand command run
+through fb.RunMainMenuCommand, utils.GetWaveformAsync on the active playlist's first track and the
+Write API typings menu command; then takes a screenshot of the waveform.
 wsh runs tests/scripts/wsh.js, a WSH Panel Mod style script (@feature header, GetColorDUI,
 GetSysColor, VBArrays, Enumerator, a timer object with on_timer, a style text render, the
 lowercase MeasureString fields), asserts that reading a name JS Panel lacks is logged, and takes a
@@ -71,7 +75,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="$1"
 SCENARIO="${2:-smoke}"
-case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
+case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
 SHOTS="$REPO/build/ui-test"
 mkdir -p "$SHOTS"
 if [ "$SCENARIO" = textdisplay ]; then
@@ -82,6 +86,13 @@ if [ "$SCENARIO" = textdisplay ]; then
     cat "$REPO/tests/scripts/textdisplay-hook.js"; } > "$REPO/tests/scripts/textdisplay.js"
   grep -q 'Line 40 of' "$REPO/tests/scripts/textdisplay.js" || { echo "couldn't build tests/scripts/textdisplay.js" >&2; exit 1; }
 fi
+if [ "$SCENARIO" = features ]; then
+  { awk '/kWaveform = R"JS\(/{f=1;next} f&&/^\)JS";/{exit} f' "$REPO/src/core/sample_script.cpp"
+    cat "$REPO/tests/scripts/features-hook.js"; } > "$REPO/tests/scripts/features.js"
+  grep -q 'GetWaveformAsync(h, points)' "$REPO/tests/scripts/features.js" || { echo "couldn't build tests/scripts/features.js" >&2; exit 1; }
+fi
+FEATURES_EXPECT=('foo_js_panel .* QuickJS' 'features: docs codepage=65001 rgb=ff010203' 'features: ui visible=true'
+                 'features: waveform points=800 rms=800 finite=true' 'features: run=true' 'features: dynamic 7' 'features: typings=true')
 TEXTDISPLAY_EXPECT=('foo_js_panel .* QuickJS' 'textdisplay: lines=[4-9][0-9] bar=true max=[1-9]' 'textdisplay: scrolled offset=[1-9][0-9]* first=')
 ACTIVE_SKIN='cfg_var.2A7E4C11-8B3F-4D6A-9E52-1C8F3A6B0D24'
 DEFAULT_SCRIPT='cfg_var.4876F6EE-F0D3-47D7-BFA4-58D677FC9ADF'
@@ -261,6 +272,7 @@ mac_smoke() {
   [ "$SCENARIO" = menus ] && ready='menus: showing' && EXPECT=("${MENUS_EXPECT[@]}")
   [ "$SCENARIO" = audio ] && ready='audio: level' && EXPECT=("${AUDIO_EXPECT[@]}")
   [ "$SCENARIO" = textdisplay ] && ready='textdisplay: scrolled' && EXPECT=("${TEXTDISPLAY_EXPECT[@]}")
+  [ "$SCENARIO" = features ] && ready='features: typings' && EXPECT=("${FEATURES_EXPECT[@]}")
   [ "$SCENARIO" = layout ] && ready='layout: default' && EXPECT=('foo_js_panel .* QuickJS' 'layout: A [0-9]+' 'layout: B [0-9]+' 'layout: default [0-9]+')
   for _ in $(seq 1 60); do
     log="$(mac_log)"
@@ -587,6 +599,11 @@ win11_arm_smoke() {
     EXPECT=("${TEXTDISPLAY_EXPECT[@]}")
     wait_log 'textdisplay: scrolled' || true
     "$vm" shot "$SHOTS/win11-arm-$arch-textdisplay.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-textdisplay.png"
+  elif [ "$SCENARIO" = features ]; then
+    EXPECT=("${FEATURES_EXPECT[@]}")
+    wait_log 'features: typings' || true
+    wait_log 'features: waveform' || true
+    "$vm" shot "$SHOTS/win11-arm-$arch-features.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-features.png"
   elif [ "$SCENARIO" = wsh ]; then
     EXPECT=("${WSH_EXPECT[@]}")
     wait_log 'wsh: timer' || true

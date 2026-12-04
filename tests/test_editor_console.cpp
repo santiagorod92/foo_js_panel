@@ -34,3 +34,25 @@ TEST("editor console: :watch, :unwatch and :clear") {
     CHECK_EQ(c.submit(":watch", echo).text, std::string("usage: :watch EXPRESSION\n"));
     CHECK_EQ(c.submit(":watchx", echo).text, std::string("=:watchx\n"));
 }
+
+TEST("editor completion: the identifier chain before the caret is the object, the word being typed the prefix") {
+    CompletionQuery q = completion_query("    const h = fb.GetNow");
+    CHECK(q.valid);
+    CHECK_EQ(q.path, std::string("fb"));
+    CHECK_EQ(q.prefix, std::string("GetNow"));
+    q = completion_query("x(window.Panel.");
+    CHECK(q.valid && q.path == "window.Panel" && q.prefix.empty());
+    q = completion_query("let a = on_pa");
+    CHECK(q.valid && q.path.empty() && q.prefix == "on_pa");
+    CHECK(!completion_query("foo().ba").valid);
+    CHECK(!completion_query("list[0].Na").valid);
+    CHECK(!completion_query("a..b").valid);
+    CHECK(!completion_query("1.5").valid);
+}
+
+TEST("editor completion: names starting with the prefix come first, then case-insensitive ones, capped") {
+    const std::vector<std::string> names = { "GetNowPlaying", "getnowhere", "GetFocusItem", "Get", "GetNowPlayingV2" };
+    CHECK(filter_completions(names, "GetNow") == (std::vector<std::string>{ "GetNowPlaying", "GetNowPlayingV2", "getnowhere" }));
+    CHECK(filter_completions(names, "Get", 2) == (std::vector<std::string>{ "GetNowPlaying", "GetFocusItem" }));
+    CHECK_EQ(filter_completions(names, "").size(), names.size());
+}

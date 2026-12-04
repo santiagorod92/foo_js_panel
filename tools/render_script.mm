@@ -36,7 +36,9 @@ struct StillHost : jsp::JsHost {
     std::string component_path() override { return component; }
     std::string bundled_import(const std::string& name) override {
         std::string text;
-        return name == "lodash" && read_text_file(JSP_LODASH_PATH, text) ? text : std::string();
+        const std::string path = name == "lodash" ? std::string(JSP_THIRD_PARTY "lodash/lodash.js")
+            : name.rfind("docs/", 0) == 0 && name.find("..") == std::string::npos ? std::string(JSP_THIRD_PARTY "smp_docs/") + name.substr(5) : std::string();
+        return !path.empty() && read_text_file(path, text) ? text : std::string();
     }
     std::string jsp3_path() override { return profile.empty() ? std::string() : profile + "foo_js_panel/jsp3/"; }
     std::string load_properties() override { return properties; }
@@ -152,7 +154,8 @@ struct StillHost : jsp::JsHost {
 
 int usage() {
     std::fprintf(stderr,
-                 "usage: render_script SCRIPT.js OUT.png [--size WxH] [--scale S] [--playing] [--paused]\n"
+                 "usage: render_script --typings OUT.d.ts\n"
+                 "       render_script SCRIPT.js OUT.png [--size WxH] [--scale S] [--playing] [--paused]\n"
                  "                     [--time SECONDS] [--length SECONDS] [--field 'EXPR=VALUE']... [--art IMAGE]\n"
                  "                     [--library FILE.tsv] [--navidrome FILE.tsv] [--click X,Y]...\n"
                  "                     [--profile DIR] [--component DIR] [--properties FILE.json] [--sandbox DIR] [--new-track] [--rounds N]\n"
@@ -162,7 +165,7 @@ int usage() {
                  "--art is every album art request's image; --library is the Media Library, a TSV whose first\n"
                  "line holds titleformat expressions and each further line one track's values; --navidrome is\n"
                  "the server's albums, TSV lines id, name, artist, artist id, year, song count. --profile is\n"
-                 "fb.ProfilePath, --component fb.ComponentPath, --properties the panel's window.GetProperty values (JSON). --sandbox refuses\n"
+                 "fb.ProfilePath, --component fb.ComponentPath (default PROFILE/user-components/foo_js_panel/), --properties the panel's window.GetProperty values (JSON). --sandbox refuses\n"
                  "every file write, move or delete outside DIR (shell commands, the network and the clipboard\n"
                  "are never reached from this tool). --new-track sends on_playback_new_track after loading.\n");
     return 2;
@@ -172,6 +175,14 @@ int usage() {
 
 int main(int argc, char** argv) {
     if (argc < 3) return usage();
+    if (std::string(argv[1]) == "--typings") {
+        const std::string text = jsp::api_typings();
+        FILE* f = std::fopen(argv[2], "wb");
+        if (!f || text.empty()) return 1;
+        std::fwrite(text.data(), 1, text.size(), f);
+        std::fclose(f);
+        return 0;
+    }
     const std::string script = argv[1], out = argv[2];
     int w = 600, h = 56;
     double scale = 1;
@@ -275,6 +286,7 @@ int main(int argc, char** argv) {
         t->fields = host.fields;
         if (t->path.empty()) t->path = "now-playing";
     }
+    if (host.component.empty() && !host.profile.empty()) host.component = host.profile + "user-components/foo_js_panel/";
     if (!host.profile.empty()) {
         NSString* dir = [NSString stringWithUTF8String:(host.profile + "foo_js_panel/fonts").c_str()];
         for (NSString* f in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil]) {

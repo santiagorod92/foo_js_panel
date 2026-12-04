@@ -1,7 +1,9 @@
 #pragma once
 #include "diagnostics.h"
 #include "gfx/canvas.h"
+#include "waveform.h"
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -50,6 +52,7 @@ struct LyricsResult {
     std::vector<std::pair<int, std::string>> lines;
 };
 using LyricsDone = std::function<void(LyricsResult result, std::string error)>;
+using WaveformDone = std::function<void(Waveform waveform, std::string error)>;
 
 struct TrackInfo {
     std::vector<std::pair<std::string, std::vector<std::string>>> meta;
@@ -166,6 +169,7 @@ public:
     virtual void navidrome_artist_info(const std::string&, ArtistInfoDone done) { done({}, "foo_navidrome isn't installed"); }
     virtual void navidrome_search(const std::string&, SearchDone done) { done({}, "foo_navidrome isn't installed"); }
     virtual void navidrome_lyrics(const TrackPtr&, LyricsDone done) { done({}, "foo_navidrome isn't installed"); }
+    virtual void waveform(const TrackPtr&, int, WaveformDone done) { done({}, "waveforms aren't available here"); }
     virtual TrackPtr now_playing() { return nullptr; }
     virtual Tracks library_items() { return {}; }
     virtual std::string track_path(const TrackPtr&) { return {}; }
@@ -347,6 +351,10 @@ using Arg = std::variant<int, double, bool, std::string, TrackPtr, Tracks>;
 
 enum class Mouse { Move, LeftDown, LeftUp, LeftDouble, RightDown, RightUp, Leave, MiddleDown, MiddleUp, MiddleDouble, RightDouble };
 
+struct MenuCommand {
+    std::string name, description;
+};
+
 class JsEngine {
 public:
     static constexpr std::size_t kMemoryLimit = 512u * 1024 * 1024;
@@ -378,11 +386,16 @@ public:
     bool invoke(const char* name, const std::vector<Arg>& args = {});
     bool in_modal() const;
     std::string evaluate(const std::string& code);
+    std::vector<std::string> completions(const std::string& path);
+    std::string typings();
     const std::vector<std::string>& source_files() const;
     std::vector<CallTiming> profile() const;
     size_t memory_used() const;
     const std::vector<std::string>& missing_api() const;
     const std::string& dialect() const;
+    const std::map<int, MenuCommand>& menu_commands() const;
+    std::string name() const;
+    std::string package_path() const;
     void notify_data(const std::string& name, const std::string& json, const std::vector<JsHost::NotifyItem>& items = {});
     void skin_message(const std::string& name, const std::string& text);
 
@@ -393,6 +406,8 @@ private:
 };
 
 std::string script_dir_of(const std::string& path);
+std::string component_doc_name(const std::string& component, const std::string& path);
+std::string api_typings();
 
 std::string check_syntax(const std::string& source, const std::string& name);
 std::string check_properties(const std::string& json);

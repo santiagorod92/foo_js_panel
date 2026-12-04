@@ -3,6 +3,35 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.13.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.12.2...v1.13.0) (2026-12-04)
+
+### Highlights
+- New samples: **Waveform seekbar** (the playing track's waveform, click to seek) and **Lyrics**
+  (synced `.lrc` files, tags or Navidrome, following the playback).
+- regorxxx's Playlist Manager and World Map run: Spider Monkey Panel's `docs` helper files are now
+  built in.
+- Writing scripts: Ctrl+Space completes names in the script editor, and *View › JS Panel › Write API
+  typings for code editors* gives VS Code autocompletion.
+
+### Added
+- `utils.GetWaveformAsync(handle, points)`: a track's peaks and RMS, decoded in the background.
+- `fb.RegisterMainMenuCommand` / `UnregisterMainMenuCommand` and `on_main_menu_dynamic`, as in Spider
+  Monkey Panel 1.6: a panel's own commands under *View › JS Panel › Panel commands*, which can get
+  keyboard shortcuts. `fb.RunMainMenuCommand` also runs commands other components add on the fly.
+- `import { Scrollbar, Slider, Button } from 'jsp:ui'`: a small built-in widget library.
+- Panel menu › *Import package…* installs a Spider Monkey Panel package `.zip`; *Export package…* zips
+  the running package.
+- `include(fb.ComponentPath + 'docs\\Flags.js')`, `Helpers.js` and `Codepages.js` work without the
+  files: JS Panel has Spider Monkey Panel's copies built in.
+- `window.DPI`, `utils.GetClipboardText` / `SetClipboardText`, `CreateFolder` and `RenamePath` for
+  every script, not only JScript Panel 3 ones; `window.DrawMode` reads 0.
+
+### Fixed
+- A `setTimeout` callback runs with the global object as `this`, as in Spider Monkey Panel and
+  browsers: Playlist Manager stopped on `setTimeout(this.checkPanelNames, …)`.
+- `FbProfiler` is a constructor of its own, so a script that wraps both it and `fb.CreateProfiler`
+  no longer recurses until the stack runs out.
+
 ## [1.12.2](https://github.com/santiagorod92/foo_js_panel/compare/v1.12.1...v1.12.2) (2026-12-02)
 
 ### Fixed

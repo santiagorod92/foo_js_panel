@@ -195,6 +195,17 @@ struct FakeHost : jsp::JsHost {
         else done(it->second, "");
     }
     std::map<std::string, jsp::LyricsResult> navidromeLyrics;
+    int waveformPoints = 0;
+    void waveform(const jsp::TrackPtr& t, int points, jsp::WaveformDone done) override {
+        waveformPoints = points;
+        if (track_path(t) == "/missing.flac") return done({}, "can't open the file");
+        jsp::Waveform w;
+        for (int i = 0; i < points; ++i) {
+            w.peaks.push_back(0.5f);
+            w.rms.push_back(0.25f);
+        }
+        done(std::move(w), "");
+    }
     void navidrome_lyrics(const jsp::TrackPtr& t, jsp::LyricsDone done) override {
         const std::string p = track_path(t);
         if (p == "navidrome://broken") return done({}, "the server is unreachable");
@@ -627,8 +638,11 @@ struct FakeHost : jsp::JsHost {
     void edit_properties(const std::string& json) override { editedProperties = json; }
     void seek(double t) override { seeks.push_back(t); }
     std::string jsp3_path() override { return "/jsp3/"; }
-    std::string bundledLodash;
-    std::string bundled_import(const std::string& name) override { return name == "lodash" ? bundledLodash : std::string(); }
+    std::map<std::string, std::string> bundled;
+    std::string bundled_import(const std::string& name) override {
+        const auto it = bundled.find(name);
+        return it == bundled.end() ? std::string() : it->second;
+    }
     bool pick_colour(uint32_t& argb) override {
         if (!picked) return false;
         argb = picked;

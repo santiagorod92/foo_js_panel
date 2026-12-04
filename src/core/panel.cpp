@@ -7,6 +7,7 @@
 #include "navidrome_library_api.h"
 #include "navidrome_lyrics_api.h"
 #include "navidrome_rating_api.h"
+#include "packages.h"
 #include "panels_ui_api.h"
 #include "platform.h"
 #include "platform_tracks.h"
@@ -21,7 +22,7 @@ namespace jsp {
 
 namespace {
 
-enum PanelCommand { kEdit = 1, kChoose, kReload, kSample, kSamples = 100 };
+enum PanelCommand { kEdit = 1, kChoose, kReload, kSample, kImportPackage, kExportPackage, kSamples = 100 };
 constexpr int kWatchTimer = 0x7FFF0001;
 constexpr int kWatchMs = 1000;
 
@@ -134,11 +135,7 @@ void load_fonts() {
 }
 
 std::string properties_file(const std::string& key) {
-    unsigned long long h = 1469598103934665603ull;
-    for (unsigned char c : key) {
-        h ^= c;
-        h *= 1099511628211ull;
-    }
+    const unsigned long long h = fnv1a(key);
     char name[40];
     snprintf(name, sizeof name, "%016llx.json", h);
     return native_dir(core_api::pathInProfile("foo_js_panel")) + "properties" + kPathSep + (key.empty() ? std::string("sample.json") : name);
@@ -450,6 +447,10 @@ std::vector<Panel*>& Panel::live() {
     return panels;
 }
 
+std::string Panel::menu_label() const { return m_engine ? m_engine->name() : std::string(); }
+
+std::map<int, MenuCommand> Panel::menu_commands() const { return m_engine ? m_engine->menu_commands() : std::map<int, MenuCommand>(); }
+
 void Panel::broadcast(const char* name, const std::vector<Arg>& args) {
     for (Panel* p : live()) p->post(name, args);
 }
@@ -755,6 +756,11 @@ void Panel::context_menu(int x, int y) {
         gallery.children.push_back(m);
     }
     items.push_back(gallery);
+    MenuItem separator;
+    separator.separator = true;
+    items.push_back(separator);
+    add(kImportPackage, "Import package…");
+    if (m_engine && !m_engine->package_path().empty()) add(kExportPackage, "Export package…");
     const int picked = popup_menu(x, y, items);
     if (picked >= kSamples && picked < kSamples + (int)list.size()) {
         const std::string path = sample_path(list[picked - kSamples]);
@@ -763,15 +769,54 @@ void Panel::context_menu(int x, int y) {
     }
     switch (picked) {
     case kChoose: {
-        const std::string path = m_surface.choose_script_file();
+        const std::string path = m_surface.choose_file({ false, "Choose a JS Panel script", "js", "" });
         if (!path.empty()) set_script(path);
         break;
     }
     case kEdit: edit_script(); break;
     case kReload: reload(); break;
     case kSample: set_script(std::string()); break;
+    case kImportPackage: import_package(); break;
+    case kExportPackage: export_package(); break;
     default: break;
     }
+}
+
+void Panel::import_package() {
+    const std::string zip = m_surface.choose_file({ false, "Import a Spider Monkey Panel package", "zip", "" });
+    if (zip.empty()) return;
+    const PackageZip pkg = read_package_zip(read_file(zip));
+    const std::string dir = native_dir(core_api::pathInProfile("foo_js_panel")) + "packages" + kPathSep;
+    std::error_code ec;
+    if (pkg.error.empty() && std::filesystem::exists(fs_path(dir + pkg.id), ec) &&
+        m_surface.message_box("The package " + (pkg.name.empty() ? pkg.id : pkg.name) + " is already installed. Replace it?", "JS Panel", 0x4 | 0x20) != 6)
+        return;
+    std::string error = pkg.error;
+    if (error.empty()) install_package(pkg, dir, error);
+    if (!error.empty()) {
+        log::warn("js", "package import failed: " + error);
+        m_surface.message_box("Couldn't import the package:\n" + error, "JS Panel", 0x10);
+        return;
+    }
+    log::info("js", "package " + pkg.id + " installed (" + std::to_string(pkg.files.size()) + " files)");
+    const std::string main = dir + pkg.id + kPathSep + "main.js";
+    if (std::filesystem::is_regular_file(fs_path(main), ec)) set_script(main);
+}
+
+void Panel::export_package() {
+    const std::string dir = m_engine ? m_engine->package_path() : std::string();
+    if (dir.empty()) return;
+    const std::string id = fs_utf8(fs_path(dir).filename());
+    const std::string out = m_surface.choose_file({ true, "Export the package", "zip", id + ".zip" });
+    if (out.empty()) return;
+    std::string zip, error;
+    if (zip_package(dir, zip, error) && !write_file(out, zip)) error = "can't write " + out;
+    if (!error.empty()) {
+        log::warn("js", "package export failed: " + error);
+        m_surface.message_box("Couldn't export the package:\n" + error, "JS Panel", 0x10);
+        return;
+    }
+    log::info("js", "package " + id + " exported");
 }
 
 std::string Panel::current_source() {
@@ -797,10 +842,11 @@ void Panel::edit_script() {
                                 std::vector<std::string> out;
                                 out.swap(m_consoleLines);
                                 return out;
-                            } });
+                            },
+                            [this](const std::string& path) { return m_engine ? m_engine->completions(path) : std::vector<std::string>(); } });
 }
 
-std::string Panel::bundled_import(const std::string& name) { return name == "lodash" ? std::string(lodash_js()) : std::string(); }
+std::string Panel::bundled_import(const std::string& name) { return std::string(bundled_js(name)); }
 
 void Panel::missing_api(const std::string& name) {
     log::console(log::Level::Warn, "js", (m_path.empty() ? std::string("the built-in sample") : m_path) + " uses " + name +
@@ -1064,6 +1110,42 @@ void Panel::navidrome_lyrics(const TrackPtr& t, LyricsDone done) {
         const std::string error = ok || err.is_empty() ? std::string() : std::string(err.c_str());
         log::info("navidrome", "[" + who + "] lyrics: " + (error.empty() ? (sink.result.found ? std::to_string(sink.result.lines.size()) + (sink.result.synced ? " synced lines" : " lines") : std::string("none")) : error));
         auto result = std::make_shared<LyricsResult>(std::move(sink.result));
+        fb2k::inMainThread([abort, result, error, done = std::move(done)]() {
+            if (!abort->is_aborting()) done(std::move(*result), error);
+        });
+    }).detach();
+}
+
+void Panel::waveform(const TrackPtr& t, int points, WaveformDone done) {
+    const metadb_handle_ptr h = handle_of(t);
+    if (h.is_empty()) return done({}, "not a track");
+    const std::string path = h->get_path();
+    const t_uint32 subsong = h->get_subsong_index();
+    const double length = h->get_length();
+    auto abort = m_abort;
+    const std::string who = label(m_path);
+    std::thread([path, subsong, length, points, abort, who, done = std::move(done)]() mutable {
+        WaveformBuilder builder(points, length);
+        std::string error;
+        try {
+            input_decoder::ptr decoder;
+            input_entry::g_open_for_decoding(decoder, nullptr, path.c_str(), *abort);
+            decoder->initialize(subsong, input_flag_simpledecode, *abort);
+            audio_chunk_impl chunk;
+            std::vector<float> samples;
+            while (decoder->run(chunk, *abort)) {
+                const audio_sample* data = chunk.get_data();
+                samples.assign(data, data + chunk.get_used_size());
+                builder.add(samples.data(), chunk.get_sample_count(), chunk.get_channels(), chunk.get_sample_rate());
+            }
+        } catch (const exception_aborted&) {
+            return;
+        } catch (const std::exception& ex) {
+            error = ex.what();
+        }
+        if (abort->is_aborting()) return;
+        if (!error.empty()) log::warn("js", "[" + who + "] waveform: " + error);
+        auto result = std::make_shared<Waveform>(error.empty() ? builder.finish() : Waveform());
         fb2k::inMainThread([abort, result, error, done = std::move(done)]() {
             if (!abort->is_aborting()) done(std::move(*result), error);
         });
@@ -1742,8 +1824,42 @@ template <typename F> bool with_main_menu_command(const std::string& path, F&& f
     return false;
 }
 
+namespace {
+
+mainmenu_node::ptr find_dynamic_node(const mainmenu_node::ptr& node, const std::string& prefix, const std::string& path) {
+    if (node.is_empty()) return {};
+    pfc::string8 text;
+    t_uint32 flags = 0;
+    node->get_display(text, flags);
+    const std::string name = prefix + strip_accel(text.c_str());
+    if (node->get_type() == mainmenu_node::type_command) return same_text(name, path) ? node : mainmenu_node::ptr();
+    if (node->get_type() != mainmenu_node::type_group) return {};
+    for (t_size i = 0; i < node->get_children_count(); ++i)
+        if (auto hit = find_dynamic_node(node->get_child(i), name + "/", path); hit.is_valid()) return hit;
+    return {};
+}
+
+bool run_dynamic_main_menu_command(const std::string& path) {
+    for (auto cmds : mainmenu_commands::enumerate()) {
+        mainmenu_commands_v2::ptr v2;
+        if (!cmds->service_query_t(v2)) continue;
+        const std::string prefix = main_menu_prefix(cmds->get_parent());
+        for (t_uint32 i = 0; i < cmds->get_command_count(); ++i) {
+            if (!v2->is_command_dynamic(i)) continue;
+            if (auto node = find_dynamic_node(v2->dynamic_instantiate(i), prefix, path); node.is_valid()) {
+                node->execute(nullptr);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+}
+
 bool Panel::run_main_menu_command(const std::string& path) {
     if (with_main_menu_command(path, [](const mainmenu_commands::ptr& cmds, t_uint32 i) { cmds->execute(i, nullptr); })) return true;
+    if (path.find('/') != std::string::npos && run_dynamic_main_menu_command(path)) return true;
     log::info("js", "[" + label(m_path) + "] no main menu command " + path);
     return false;
 }

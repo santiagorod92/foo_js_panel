@@ -4,7 +4,9 @@
 #include <cctype>
 #include <cstdint>
 #include <cstring>
+#include <array>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -511,6 +513,27 @@ inline bool parse_panel_state(const std::string& key, const std::string& value, 
     out.shown = true;
     out.x = v[0]; out.y = v[1]; out.w = v[2]; out.h = v[3];
     return true;
+}
+
+inline unsigned long long fnv1a(std::string_view text, unsigned long long h = 1469598103934665603ull) {
+    for (unsigned char c : text) {
+        h ^= c;
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+inline std::array<unsigned char, 16> menu_command_guid(const std::string& panel, int id) {
+    const std::string key = panel + '\n' + std::to_string(id);
+    const unsigned long long a = fnv1a(key), b = fnv1a(key, a ^ 0x9E3779B97F4A7C15ull);
+    std::array<unsigned char, 16> g{};
+    for (int i = 0; i < 8; ++i) {
+        g[i] = (unsigned char)(a >> (8 * i));
+        g[8 + i] = (unsigned char)(b >> (8 * i));
+    }
+    g[7] = (unsigned char)((g[7] & 0x0F) | 0x50);
+    g[8] = (unsigned char)((g[8] & 0x3F) | 0x80);
+    return g;
 }
 
 }

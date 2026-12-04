@@ -39,7 +39,7 @@ public:
         });
     }
     void stop_timer(int id) override { m_timers.erase(id); }
-    std::string choose_script_file() override { return m_owner->choose_script_file(); }
+    std::string choose_file(const FileChoice& choice) override { return m_owner->choose_file(choice); }
     int popup_menu(int x, int y, const Menu& menu) override {
         if (m_host) m_host->to_native(x, y);
         return m_owner->popup_menu(x, y, menu);

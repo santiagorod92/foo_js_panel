@@ -447,8 +447,8 @@ anything repo-specific stays in the repo's own sections.
   adds names to the class prototypes (`__jsp.proto`) and
   replaces the few that clash with SMP (`FillEllipse`/`DrawEllipse` take centre + radii,
   `GetFontDUI/CUI` return JSON strings, `InputBox`/`ColourPicker` have no window id), so SMP scripts
-  never see it. lodash is vendored and embedded at configure time (`cmake/embed_lodash.cmake` →
-  `lodash_js()`, handed out by `JsHost::bundled_import`). `%fb2k_component_path%` is
+  never see it. lodash is vendored and embedded at build time (`cmake/embed_js.cmake` →
+  `bundled_js("lodash")`, handed out by `JsHost::bundled_import`). `%fb2k_component_path%` is
   `<profile>/foo_js_panel/jsp3/`; JSP3's own helpers and samples (marc2003's) are never shipped.
   lodash is **3.10.1**, not 4: JSP3 scripts rely on 3.x (`forEach(list, fn, thisArg)`,
   `sortByOrder`); `kLodashMixins` adds JSP3's `nest`. JSP3 3.8.5 no longer ships
@@ -517,6 +517,38 @@ anything repo-specific stays in the repo's own sections.
   LUFS over the last 400 ms, short-term over the whole window, both K-weighted. Done in C++ because a 3 s window is
   ~300k samples, too many for QuickJS each frame. `make win11-arm-audio` / `mac-vm-audio` play the active playlist
   through Null Output (restored afterwards; the macOS VM has no audio device, so a real output stalls at 0.2 s).
+- **SMP's `docs` files:** `third_party/smp_docs` (Flags, Helpers, Codepages; upstream, unmodified) is embedded with
+  lodash by `cmake/embed_js.cmake` (`bundled_js(name)`, handed out by `JsHost::bundled_import`). `include` serves one
+  only when no file was found and the path is `<fb.ComponentPath>docs/<name>` (`component_doc_name`, case-folded):
+  regorxxx's scripts include `fb.ComponentPath + 'docs\\Codepages.js'`. Bundled files aren't recorded for hot reload.
+- **Timers' `this`** is the global object (`timer` calls with it, the extra-arguments wrapper `apply`s it), as in
+  SMP and browsers: strict-mode code passes methods (`setTimeout(this.check, …)`).
+- **`FbProfiler`** is a constructor of its own (start times in a `WeakMap`) and `fb.CreateProfiler` uses the local
+  binding: regorxxx wraps both, and a global that called `fb.CreateProfiler` recursed.
+- **Dynamic main menu (SMP 1.6):** `fb.RegisterMainMenuCommand` keeps `{name, description}` per id in the engine
+  (`JsEngine::menu_commands`, gone with a reload); `PanelCommands` (`mainmenu_commands_v2`, settings.cpp) builds
+  *View › JS Panel › Panel commands › <window.Name>* from `Panel::live()` in `dynamic_instantiate` (duplicate names get
+  ` (2)`), node GUIDs from `menu_command_guid(label, id)` so shortcuts survive restarts, and posts
+  `on_main_menu_dynamic(id)` to the panel if it's still live. `RunMainMenuCommand` falls back to walking dynamic nodes.
+- **Waveforms:** `utils.GetWaveformAsync` → `JsHost::waveform`; `Panel::waveform` decodes on a detached thread
+  (`input_entry::g_open_for_decoding`, `input_flag_simpledecode`, the panel's abort) into `WaveformBuilder`
+  (`waveform.cpp`, SDK-free: fixed-size blocks of ~points×4, merged into points at the end, so a wrong length still fills
+  every point). `audio_sample` is `double` on Windows, so chunks are copied to `float`.
+- **`jsp:ui`:** the widget module is JS in a raw string (`ui_module.cpp`); `module_normalize` keeps `jsp:` names and
+  `module_load` serves `jsp:ui` (any other `jsp:` name throws), not recorded for hot reload.
+- **Typings and completion:** `native.complete(path)` (own names up the prototype chain, never reading a getter except
+  along the dotted path; globals for `''`) and `native.typings(ui)` live at the end of `kPrelude`; `api_typings()` runs a
+  fresh SMP-dialect engine on a `NullHost` and imports `jsp:ui` for its block, so the `.d.ts` never drifts from the API.
+  Natives have no parameter names (`argN?: any`); JS ones get theirs from `toString`. `render_script --typings OUT` writes
+  it; *View › JS Panel › Write API typings…* writes `<profile>/foo_js_panel/typings/jsp.d.ts` (+ a `jsconfig.json` once).
+  The editors' completion: `completion_query`/`filter_completions` (`editor_console.cpp`), Windows Ctrl+Space shows a
+  `TrackPopupMenu` at the caret and replaces the prefix, macOS answers NSTextView's completion delegate (Ctrl+Space, F5,
+  ⌥Esc) with each name's tail past the word range NSTextView picked.
+- **Packages (.zip):** `packages.cpp` (SDK-free) over `third_party/miniz` (3.0.2, the same copy as foo_ui_panels):
+  `package.json` at the top or in one folder (the shallowest), paths with `..`/absolute refused, 20 000 entries / 512 MB
+  caps, id limited to `[A-Za-z0-9{}_.-]`; installs into `.<id>.partial` then renames over the old copy. Panel menu
+  *Import package…* / *Export package…* (only while a package runs); `Surface::choose_file(FileChoice)` is the one
+  open/save dialog (it replaced `choose_script_file`).
 - **Hardening:** 5 s budget per call (interrupt handler), 512 MB runtime memory, 1 MB stack. A
   script error stops the script (timers killed) and the panel paints the error + stack, like SMP.
 - **Windowless panels** (`windowless.cpp`, see Shared conventions › Windowless panels):
@@ -615,6 +647,9 @@ anything repo-specific stays in the repo's own sections.
 - `src/core/editor_console.{h,cpp}` — the editor console's commands and watch list, tested in `tests/test_editor_console.cpp`.
 - `src/core/audio_meters.{h,cpp}` — AudioWizard's real-time meters (BS.1770), tested in `tests/test_audio_meters.cpp`.
 - `src/core/theme_patches.{h,cpp}` — Eole's and Georgia-ReBORN's in-memory patches, applied by `include()` and `JsEngine::load`.
+- `src/core/waveform.{h,cpp}` — `WaveformBuilder` (peaks/RMS per point), tested in `tests/test_waveform.cpp`.
+- `src/core/ui_module.{h,cpp}` — the `jsp:ui` module source. `src/core/packages.{h,cpp}` — package zip read/install/zip,
+  tested in `tests/test_packages.cpp`. `src/core/bundled_js.h` — the embedded files (`build*/generated/bundled_js.cpp`).
 - `tools/fcl_extract.py` + `scripts/theme-check.sh` (`make theme-check`) — pull every Spider
   Monkey Panel (and JScript WSH Panel Mod) panel out of a Columns UI `.fcl` export and run each with `render_script`
   (`--profile`, `--properties`). Two formats: SMP 1.x binary config (version, GUID, edge style,
@@ -667,6 +702,9 @@ anything repo-specific stays in the repo's own sections.
 - **macOS Default UI layout:** *Edit Layout* writes `<profile>/UI-Layout.txt` and sets `Mac.UI.layoutID` to
   `93759692-3FF5-4301-8E1A-237D98BCB38F` (absent = a built-in layout); `ui.module` `6EBCE8DE-…` is the Default UI.
   The `layout` scenario writes those three and restores them, so per-panel `script=` is tested without the editor.
+- `make mac-vm-features` / `win11-arm-features ARCH=…`: `tests/scripts/features.js` (built, git-ignored, from the
+  Waveform seekbar sample + `features-hook.js`): docs files from the real component folder, `jsp:ui`, a dynamic command
+  run through `RunMainMenuCommand`, `GetWaveformAsync` on the first track, the typings menu command.
 - `make win11-arm-smoke ARCH=…`: same in the Windows 11 ARM VM (config via `win11-arm.sh cfg`,
   x86 in `C:\fb2k-x86`), screenshot in `build/ui-test/`.
 - Panels UI only saves a window capture (`foo_ui_panels-previews/`) 60 s after a skin loads when

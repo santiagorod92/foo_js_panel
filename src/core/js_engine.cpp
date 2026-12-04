@@ -4,6 +4,7 @@
 #include "audio_meters.h"
 #include "image_ops.h"
 #include "theme_patches.h"
+#include "ui_module.h"
 #include "quickjs.h"
 #include <algorithm>
 #include <cctype>
@@ -105,6 +106,7 @@ struct JsEngine::Impl {
     std::string dialect;
     bool recordMissing = false;
     std::vector<std::string> missing;
+    std::map<int, MenuCommand> menuCommands;
     int dlgCode = 0, minW = 0, minH = 0, maxW = 0, maxH = 0;
 
     Impl(JsHost& hst, int budget);
@@ -1820,6 +1822,19 @@ JSValue fb_ShowPopupMessage(JSContext* ctx, JSValueConst, int argc, JSValueConst
     return JS_UNDEFINED;
 }
 
+JSValue fb_RegisterMainMenuCommand(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    if (argc < 2) return JS_ThrowTypeError(ctx, "RegisterMainMenuCommand: id and name expected");
+    std::string name = arg_str(ctx, argc, argv, 1);
+    if (name.empty()) return JS_ThrowTypeError(ctx, "RegisterMainMenuCommand: empty name");
+    I(ctx)->menuCommands[arg_int(ctx, argc, argv, 0)] = { std::move(name), argc > 2 ? arg_str(ctx, argc, argv, 2) : std::string() };
+    return JS_UNDEFINED;
+}
+
+JSValue fb_UnregisterMainMenuCommand(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    I(ctx)->menuCommands.erase(arg_int(ctx, argc, argv, 0));
+    return JS_UNDEFINED;
+}
+
 JSValue fb_GetFocusItem(JSContext* ctx, JSValueConst, int, JSValueConst*) { return new_handle(ctx, I(ctx)->host.focus_item()); }
 
 JSValue fb_GetQueryItems(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -1975,6 +1990,8 @@ const JSCFunctionListEntry kFbFuncs[] = {
     JS_CFUNC_DEF("RunContextCommandWithMetadb", 2, fb_RunContextCommandWithMetadb),
     JS_CFUNC_DEF("ShowPopupMessage", 2, fb_ShowPopupMessage),
     JS_CFUNC_DEF("GetFocusItem", 0, fb_GetFocusItem),
+    JS_CFUNC_DEF("RegisterMainMenuCommand", 3, fb_RegisterMainMenuCommand),
+    JS_CFUNC_DEF("UnregisterMainMenuCommand", 1, fb_UnregisterMainMenuCommand),
     JS_CFUNC_DEF("GetQueryItems", 2, fb_GetQueryItems),
     JS_CFUNC_DEF("IsMetadbInMediaLibrary", 1, fb_IsMetadbInMediaLibrary),
     JS_CFUNC_DEF("IsLibraryEnabled", 0, fb_IsLibraryEnabled),
@@ -2087,6 +2104,33 @@ JSValue nd_GetLyricsAsync(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
             JS_SetPropertyUint32(c, lines, i, line);
         }
         JS_SetPropertyStr(c, o, "Lines", lines);
+        e->settle_promise(id, o);
+    });
+    return promise;
+}
+
+JSValue utils_GetWaveformAsync(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    TrackPtr t = arg_track(ctx, argc, argv, 0);
+    if (!t) return JS_EXCEPTION;
+    const int points = argc > 1 && !JS_IsUndefined(argv[1]) ? arg_int(ctx, argc, argv, 1) : 1000;
+    if (points < 1 || points > 65536) return JS_ThrowRangeError(ctx, "GetWaveformAsync: points must be 1 to 65536");
+    JsEngine::Impl* e = I(ctx);
+    int id = 0;
+    JSValue promise = e->new_promise(id);
+    if (JS_IsException(promise)) return promise;
+    std::shared_ptr<bool> token = e->alive;
+    e->host.waveform(t, points, [token, e, id](Waveform w, std::string err) {
+        if (!*token) return;
+        if (!err.empty()) return reject_with(e, id, err);
+        JSContext* c = e->ctx;
+        JSValue o = JS_NewObject(c);
+        const auto array = [c](const std::vector<float>& v) {
+            JSValue a = JS_NewArray(c);
+            for (uint32_t i = 0; i < v.size(); ++i) JS_SetPropertyUint32(c, a, i, JS_NewFloat64(c, v[i]));
+            return a;
+        };
+        JS_SetPropertyStr(c, o, "peaks", array(w.peaks));
+        JS_SetPropertyStr(c, o, "rms", array(w.rms));
         e->settle_promise(id, o);
     });
     return promise;
@@ -2468,6 +2512,7 @@ const JSCFunctionListEntry kUtilsFuncs[] = {
     JS_CFUNC_DEF("GetAlbumArtAsync", 3, utils_GetAlbumArtAsync),
     JS_CFUNC_DEF("GetAlbumArtV2", 3, utils_GetAlbumArtV2),
     JS_CFUNC_DEF("GetAlbumArtAsyncV2", 3, utils_GetAlbumArtAsyncV2),
+    JS_CFUNC_DEF("GetWaveformAsync", 2, utils_GetWaveformAsync),
     JS_CFUNC_DEF("IsKeyPressed", 1, utils_IsKeyPressed),
     JS_CFUNC_DEF("CheckComponent", 2, utils_CheckComponent),
     JS_CFUNC_DEF("CheckFont", 1, utils_CheckFont),
@@ -3697,15 +3742,18 @@ const char* const kPrelude = R"JS(
     };
     window.CreateTooltip = function () { return tooltip; };
     Object.defineProperty(window, 'Tooltip', { get() { return tooltip; } });
-    fb.CreateProfiler = function (name) {
-        let start = Date.now();
-        return {
-            Name: name || '',
-            get Time() { return Date.now() - start; },
-            Reset() { start = Date.now(); },
-            Print(msg) { console.log('FbProfiler (' + this.Name + '): ' + (msg ? msg + ' ' : '') + this.Time + ' ms'); },
-        };
+    Object.defineProperty(window, 'DrawMode', { get: () => 0, set() {} });
+    const profilerStart = new WeakMap();
+    const Profiler = function FbProfiler(name) {
+        if (!new.target) return new Profiler(name);
+        this.Name = name === undefined ? '' : String(name);
+        profilerStart.set(this, Date.now());
     };
+    Object.defineProperty(Profiler.prototype, 'Time', { get() { return Date.now() - (profilerStart.get(this) || Date.now()); } });
+    Profiler.prototype.Reset = function () { profilerStart.set(this, Date.now()); };
+    Profiler.prototype.Print = function (msg) { console.log('FbProfiler (' + this.Name + '): ' + (msg ? msg + ' ' : '') + this.Time + ' ms'); };
+    globalThis.FbProfiler = Profiler;
+    fb.CreateProfiler = name => new Profiler(name);
     utils.GetPackageInfo = function (id) {
         id = String(id);
         if (!id || /[\\/]|\.\./.test(id)) return null;
@@ -3831,6 +3879,11 @@ const char* const kPrelude = R"JS(
         };
         return show(value, 0);
     };
+    Object.defineProperty(window, 'DPI', { get: () => __jsp.dpi() });
+    utils.CreateFolder = path => { native.mkdir(String(path)); return utils.IsDirectory(path); };
+    utils.RenamePath = (from, to) => !!native.rename(String(from), String(to));
+    utils.GetClipboardText = () => native.clipboard();
+    utils.SetClipboardText = text => native.clipboard(String(text));
     utils.MapString = function (text, lcid, flags) {
         let s = String(text);
         const shift = (from, to, delta) => s = s.replace(/./gsu, c => {
@@ -3884,7 +3937,7 @@ const char* const kPrelude = R"JS(
 (function () {
     const wrap = (set) => (fn, delay, ...args) => {
         if (typeof fn !== 'function') { const code = String(fn); fn = () => (0, eval)(code); }
-        return set(args.length ? () => fn(...args) : fn, delay | 0);
+        return set(args.length ? () => fn.apply(globalThis, args) : fn, delay | 0);
     };
     globalThis.setTimeout = wrap((f, d) => window.SetTimeout(f, d));
     globalThis.setInterval = wrap((f, d) => window.SetInterval(f, d));
@@ -3938,7 +3991,6 @@ const char* const kPrelude = R"JS(
         if (callback) callback('ok', true);
     };
     globalThis.FbTitleFormat = function (expr) { return fb.TitleFormat(expr); };
-    globalThis.FbProfiler = function (name) { return fb.CreateProfiler(name); };
     fb.AcquireUiSelectionHolder = function () {
         return {
             SetSelection(handles) { __jsp.selection(0, handles); },
@@ -4482,6 +4534,72 @@ const char* const kPrelude = R"JS(
         SavePlaylist: menu('File/Save playlist...'), ShowConsole: menu('View/Console'), ShowPreferences: menu('File/Preferences'),
         ClearPlaylist: menu('Edit/Clear'),
     });
+    const ident = /^[A-Za-z_$][\w$]*$/;
+    const classes = [['GdiGraphics', 'gr'], ['FbMetadbHandle', 'handle'], ['FbMetadbHandleList', 'list'], ['GdiBitmap', 'image'],
+                     ['FbFileInfo', 'info'], ['GdiFont', 'font'], ['FbTitleFormat', 'tf'], ['MenuObject', 'menu'], ['MenuManager', 'menus']];
+    const chain = function* (o) {
+        for (let p = o; p && p !== Object.prototype && p !== Function.prototype; p = Object.getPrototypeOf(p)) yield p;
+    };
+    const memberNames = o => {
+        const out = new Set();
+        for (const p of chain(o))
+            for (const n of Object.getOwnPropertyNames(p))
+                if (ident.test(n) && n !== 'constructor' && !n.startsWith('__')) out.add(n);
+        return [...out].sort();
+    };
+    native.complete = path => {
+        let o = globalThis;
+        for (const k of path ? String(path).split('.') : []) {
+            if (o === null || o === undefined || !ident.test(k) || !(k in Object(o))) return [];
+            o = o[k];
+        }
+        if (o === null || o === undefined) return [];
+        if (o !== globalThis) return memberNames(Object(o));
+        return Object.getOwnPropertyNames(globalThis).filter(n => ident.test(n) && !n.startsWith('__')).sort();
+    };
+    const params = f => {
+        const src = Function.prototype.toString.call(f);
+        const m = /\[native code\]/.test(src) ? null : /^[^(=]*\(([^)]*)\)/.exec(src) || /^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/.exec(src);
+        const names = m ? m[1].split(',').map(s => s.trim().replace(/\s*=[\s\S]*$/, '')).filter(Boolean) : null;
+        if (!names || names.some(n => !ident.test(n.replace(/^\.\.\./, ''))))
+            return Array.from({ length: f.length }, (_, i) => 'arg' + i + '?: any');
+        return names.map(n => n.startsWith('...') ? n + ': any[]' : n + '?: any');
+    };
+    const typeOf = v => typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' ? typeof v : 'any';
+    const body = (o, indent, skip = []) => {
+        const lines = [], seen = new Set(skip);
+        for (const p of chain(o))
+            for (const n of Object.getOwnPropertyNames(p)) {
+                if (seen.has(n) || !ident.test(n) || n === 'constructor' || n === 'prototype' || n.startsWith('__')) continue;
+                seen.add(n);
+                const d = Object.getOwnPropertyDescriptor(p, n);
+                if (d.get || d.set) lines.push(indent + (d.set ? '' : 'readonly ') + n + ': any;');
+                else if (typeof d.value === 'function') lines.push(indent + n + '(' + params(d.value).join(', ') + '): any;');
+                else lines.push(indent + n + ': ' + typeOf(d.value) + ';');
+            }
+        return lines.sort().join('\n');
+    };
+    native.typings = ui => {
+        const out = ['// JS Panel API, written by JS Panel ' + utils.Version + ' from the running engine.', ''];
+        for (const [name, kind] of classes) out.push('interface ' + name + ' {\n' + body(native.proto(kind), '    ') + '\n}', '');
+        for (const name of Object.keys(globalThis).filter(n => ident.test(n) && !n.startsWith('__') && n !== 'Intl').sort()) {
+            const v = globalThis[name];
+            if (typeof v === 'function') out.push('declare function ' + name + '(' + params(v).join(', ') + '): any;');
+            else if (v && typeof v === 'object') out.push('declare const ' + name + ': {\n' + body(v, '    ') + '\n};');
+            else out.push('declare const ' + name + ': ' + typeOf(v) + ';');
+        }
+        if (ui) {
+            out.push('', "declare module 'jsp:ui' {");
+            for (const name of Object.keys(ui).sort()) {
+                const v = ui[name];
+                if (/^class\b/.test(Function.prototype.toString.call(v)))
+                    out.push('    export class ' + name + ' {\n        constructor(options?: any);\n' + body(v.prototype, '        ') + '\n    }');
+                else out.push('    export function ' + name + '(' + params(v).join(', ') + '): any;');
+            }
+            out.push('}');
+        }
+        return out.join('\n') + '\n';
+    };
     const watch = (label, o) => {
         const base = Object.getPrototypeOf(o);
         let names = null;
@@ -4514,9 +4632,7 @@ const char* const kPrelude = R"JS(
         }));
     };
     for (const [label, o] of [['fb', fb], ['gdi', gdi], ['utils', utils], ['window', window], ['plman', plman], ['panelsui', panelsui]]) watch(label, o);
-    for (const [label, kind] of [['GdiGraphics', 'gr'], ['FbMetadbHandle', 'handle'], ['FbMetadbHandleList', 'list'], ['GdiBitmap', 'image'],
-                                 ['FbFileInfo', 'info'], ['GdiFont', 'font'], ['FbTitleFormat', 'tf'], ['MenuObject', 'menu'],
-                                 ['MenuManager', 'menus']]) watch(label, native.proto(kind));
+    for (const [label, kind] of classes) watch(label, native.proto(kind));
 })();
 )JS";
 
@@ -4691,7 +4807,6 @@ const char* const kJsp3Prelude = R"JS(
     window.GetFontDUI = t => fontString(smpFontDUI.call(window, t));
     window.GetFontCUI = t => fontString(smpFontCUI.call(window, t));
     Object.defineProperty(window, 'IsDefaultUI', { get: () => true });
-    Object.defineProperty(window, 'DPI', { get: () => __jsp.dpi() });
     window.SetTooltipFont = () => {};
     let holder = null;
     const selection = () => holder || (holder = fb.AcquireUiSelectionHolder());
@@ -4717,9 +4832,7 @@ const char* const kJsp3Prelude = R"JS(
     utils.RunCmdAsync = (id, app, params) => utils.Run(app, params);
     utils.ReadUTF8 = path => utils.ReadTextFile(path, 65001);
     utils.IsFolder = path => utils.IsDirectory(path);
-    utils.CreateFolder = path => { native.mkdir(String(path)); return utils.IsDirectory(path); };
     utils.RemovePath = path => !!native.remove(String(path), false);
-    utils.RenamePath = (from, to) => !!native.rename(String(from), String(to));
     utils.CopyFile = (from, to, overwrite) => !!native.copy(String(from), String(to), overwrite !== false);
     const vb = a => ({ toArray: () => a.slice() });
     const walk = (folder, files, recursive) => {
@@ -4738,8 +4851,6 @@ const char* const kJsp3Prelude = R"JS(
     utils.ListFiles = (folder, recursive) => walk(folder, true, recursive);
     utils.ListFolders = (folder, recursive) => walk(folder, false, recursive);
     utils.GetLastModified = path => { const s = native.stat(String(path)); return s ? Math.floor(s.mtime / 1000) : 0; };
-    utils.GetClipboardText = () => native.clipboard();
-    utils.SetClipboardText = text => native.clipboard(String(text));
     utils.Now = () => Math.round(Date.now() / 1000);
     const pad = n => String(n).padStart(2, '0');
     utils.TimestampToDateString = ts => {
@@ -5054,6 +5165,32 @@ const char* const kWshPrelude = R"JS(
 })
 )JS";
 
+}
+
+std::string component_doc_name(const std::string& component, const std::string& path) {
+    if (component.empty()) return {};
+    const auto fold = [](std::string s) {
+        s = std::filesystem::path(fix_path(std::move(s))).lexically_normal().generic_string();
+        std::replace(s.begin(), s.end(), '\\', '/');
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        return s;
+    };
+    std::string dir = fold(component);
+    if (dir.back() != '/') dir += '/';
+    const std::string file = fold(path);
+    if (file.compare(0, dir.size(), dir) != 0) return {};
+    const std::string rest = file.substr(dir.size());
+    for (const char* name : { "Flags.js", "Helpers.js", "Codepages.js" }) {
+        std::string doc = std::string("docs/") + name;
+        std::string lower = doc;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        if (rest == lower) return doc;
+    }
+    return {};
+}
+
+namespace {
+
 JSValue global_include(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     JsEngine::Impl* e = I(ctx);
     const std::string spec = fix_path(arg_str(ctx, argc, argv, 0));
@@ -5072,11 +5209,19 @@ JSValue global_include(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
         if (const std::string component = fix_path(e->host.component_path()); !component.empty()) candidates.push_back(component + spec);
     }
     std::string path, source;
+    bool bundled = false;
     for (const std::string& c : candidates) {
         const std::string normal = std::filesystem::path(c).lexically_normal().generic_string();
         if (e->host.read_text_file(normal, source)) {
             path = normal;
             break;
+        }
+    }
+    for (size_t i = 0; path.empty() && i < candidates.size(); ++i) {
+        const std::string normal = std::filesystem::path(candidates[i]).lexically_normal().generic_string();
+        if (const std::string name = component_doc_name(e->host.component_path(), normal); !name.empty() && !(source = e->host.bundled_import(name)).empty()) {
+            path = normal;
+            bundled = true;
         }
     }
     if (path.empty()) return JS_ThrowInternalError(ctx, "include: can't read %s", script_relative(e, spec).c_str());
@@ -5088,7 +5233,7 @@ JSValue global_include(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
     }
     if (!e->included.insert(path).second && !always) return JS_UNDEFINED;
     source = patch_theme_source(path, std::move(source));
-    e->files.push_back(path);
+    if (!bundled) e->files.push_back(path);
     e->includeDirs.push_back(script_dir_of(path));
     JSValue r = JS_Eval(ctx, source.data(), source.size(), path.c_str(), JS_EVAL_TYPE_GLOBAL);
     e->includeDirs.pop_back();
@@ -5118,6 +5263,7 @@ bool is_module_source(const std::string& source) {
 
 char* module_normalize(JSContext* ctx, const char* base, const char* name, void* opaque) {
     auto* e = static_cast<JsEngine::Impl*>(opaque);
+    if (std::string_view(name).rfind("jsp:", 0) == 0) return js_strdup(ctx, name);
     std::string path = fix_path(name);
     if (!is_absolute(path)) {
         const std::string dir = script_dir_of(base ? fix_path(base) : std::string());
@@ -5130,11 +5276,16 @@ char* module_normalize(JSContext* ctx, const char* base, const char* name, void*
 JSModuleDef* module_load(JSContext* ctx, const char* name, void* opaque) {
     auto* e = static_cast<JsEngine::Impl*>(opaque);
     std::string source;
-    if (!e->host.read_text_file(name, source)) {
+    if (std::string_view(name).rfind("jsp:", 0) == 0) {
+        if (std::string_view(name) != "jsp:ui") {
+            JS_ThrowReferenceError(ctx, "import: no built-in module %s", name);
+            return nullptr;
+        }
+        source = ui_module_js();
+    } else if (!e->host.read_text_file(name, source)) {
         JS_ThrowReferenceError(ctx, "import: can't read %s", name);
         return nullptr;
-    }
-    e->files.push_back(name);
+    } else e->files.push_back(name);
     JSValue fn = JS_Eval(ctx, source.data(), source.size(), name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     if (JS_IsException(fn)) return nullptr;
     auto* m = static_cast<JSModuleDef*>(JS_VALUE_GET_PTR(fn));
@@ -5814,7 +5965,9 @@ void JsEngine::timer(int id) {
         {
             Impl::Timed timed(*m, "timers");
             Impl::Budget b(*m);
-            r = JS_Call(m->ctx, fn, JS_UNDEFINED, 0, nullptr);
+            JSValue global = JS_GetGlobalObject(m->ctx);
+            r = JS_Call(m->ctx, fn, global, 0, nullptr);
+            JS_FreeValue(m->ctx, global);
         }
         if (JS_IsException(r)) m->report_exception();
         else {
@@ -5877,6 +6030,79 @@ bool JsEngine::invoke(const char* name, const std::vector<Arg>& args) {
 
 bool JsEngine::in_modal() const { return m->modalDepth > 0; }
 
+std::vector<std::string> JsEngine::completions(const std::string& path) {
+    Impl& e = *m;
+    std::vector<std::string> out;
+    if (e.running > 0) return out;
+    JSContext* ctx = e.ctx;
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue native = JS_GetPropertyStr(ctx, global, "__jsp");
+    JSValue complete = JS_GetPropertyStr(ctx, native, "complete");
+    JSValue arg = JS_NewStringLen(ctx, path.data(), path.size());
+    JSValue r;
+    {
+        Impl::Budget b(e);
+        r = JS_IsFunction(ctx, complete) ? JS_Call(ctx, complete, JS_UNDEFINED, 1, &arg) : JS_UNDEFINED;
+    }
+    if (JS_IsException(r)) JS_FreeValue(ctx, JS_GetException(ctx));
+    else if (JS_IsArray(r)) {
+        int64_t n = 0;
+        JS_GetLength(ctx, r, &n);
+        for (int64_t i = 0; i < n; ++i) {
+            JSValue v = JS_GetPropertyInt64(ctx, r, i);
+            out.push_back(to_string(ctx, v));
+            JS_FreeValue(ctx, v);
+        }
+    }
+    for (JSValue v : { r, arg, complete, native, global }) JS_FreeValue(ctx, v);
+    return out;
+}
+
+std::string JsEngine::typings() {
+    Impl& e = *m;
+    if (e.running > 0) return {};
+    JSContext* ctx = e.ctx;
+    static const char code[] = "import * as ui from 'jsp:ui';\nglobalThis.__jspTypings = __jsp.typings(ui);\n";
+    JSValue r;
+    {
+        Impl::Budget b(e);
+        r = JS_Eval(ctx, code, sizeof code - 1, "<typings>", JS_EVAL_TYPE_MODULE);
+    }
+    if (JS_IsException(r)) {
+        JS_FreeValue(ctx, JS_GetException(ctx));
+        return {};
+    }
+    JS_FreeValue(ctx, r);
+    e.drain_jobs();
+    JSValue global = JS_GetGlobalObject(ctx);
+    JSValue text = JS_GetPropertyStr(ctx, global, "__jspTypings");
+    std::string out = JS_IsString(text) ? to_string(ctx, text) : std::string();
+    JS_SetPropertyStr(ctx, global, "__jspTypings", JS_UNDEFINED);
+    JS_FreeValue(ctx, text);
+    JS_FreeValue(ctx, global);
+    return out;
+}
+
+std::string api_typings() {
+    struct NullHost : JsHost {
+        void repaint() override {}
+        void repaint_rect(const pui::gfx::Rect&) override {}
+        void set_timer(int, int) override {}
+        void kill_timer(int) override {}
+        std::string titleformat(const std::string&) override { return {}; }
+        bool is_playing() override { return false; }
+        bool is_paused() override { return false; }
+        double playback_time() override { return 0; }
+        double playback_length() override { return 0; }
+        void playback(Playback) override {}
+        void console(const std::string&) override {}
+        bool read_text_file(const std::string&, std::string&) override { return false; }
+    } host;
+    JsEngine engine(host);
+    if (!engine.load("", "typings.js")) return {};
+    return engine.typings();
+}
+
 std::string JsEngine::evaluate(const std::string& code) {
     Impl& e = *m;
     if (e.running > 0) return "busy: the script is running (a menu or dialog of its own is open)";
@@ -5914,6 +6140,12 @@ std::string JsEngine::evaluate(const std::string& code) {
 }
 
 const std::vector<std::string>& JsEngine::source_files() const { return m->files; }
+
+const std::map<int, MenuCommand>& JsEngine::menu_commands() const { return m->menuCommands; }
+
+std::string JsEngine::package_path() const { return package_dir(m.get()).string(); }
+
+std::string JsEngine::name() const { return panel_name(m.get()); }
 
 std::vector<CallTiming> JsEngine::profile() const {
     std::vector<CallTiming> out;

@@ -259,6 +259,7 @@ std::string js_literal(const jsp::DialogValue& d) {
 @property (nonatomic, copy) void (^onApply)(BOOL close);
 @property (nonatomic, copy) void (^onGotoError)(void);
 @property (nonatomic, copy) void (^onSwitchPane)(void);
+@property (nonatomic, copy) void (^onComplete)(void);
 @end
 
 @implementation FooJsPanelEditorWindow
@@ -280,6 +281,10 @@ std::string js_literal(const jsp::DialogValue& d) {
     if (e.type == NSEventTypeKeyDown && e.charactersIgnoringModifiers.length &&
         [e.charactersIgnoringModifiers characterAtIndex:0] == NSF6FunctionKey && self.onSwitchPane) {
         self.onSwitchPane();
+        return YES;
+    }
+    if (m == NSEventModifierFlagControl && [e.charactersIgnoringModifiers isEqualToString:@" "] && self.onComplete) {
+        self.onComplete();
         return YES;
     }
     return [super performKeyEquivalent:e];
@@ -334,6 +339,7 @@ std::string js_literal(const jsp::DialogValue& d) {
     _window.onApply = ^(BOOL close) { [weakSelf apply:close]; };
     _window.onGotoError = ^{ [weakSelf gotoError]; };
     _window.onSwitchPane = ^{ [weakSelf switchPane]; };
+    _window.onComplete = ^{ [weakSelf completeCode]; };
 
     NSScrollView* scroll = [NSTextView scrollableTextView];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
@@ -560,6 +566,30 @@ std::string js_literal(const jsp::DialogValue& d) {
 
 - (void)textViewDidChangeSelection:(NSNotification*)n { [self updateStatus]; }
 
+- (void)completeCode {
+    if (_window.firstResponder == _text) [_text complete:nil];
+}
+
+- (NSArray<NSString*>*)textView:(NSTextView*)tv completions:(NSArray<NSString*>*)words forPartialWordRange:(NSRange)range indexOfSelectedItem:(NSInteger*)index {
+    if (index) *index = -1;
+    if (tv != _text || !_hooks.complete) return @[];
+    NSString* all = tv.string;
+    const NSUInteger end = NSMaxRange(range);
+    const NSUInteger start = [all lineRangeForRange:NSMakeRange(range.location, 0)].location;
+    const std::string before = [all substringWithRange:NSMakeRange(start, end - start)].UTF8String ?: "";
+    const jsp::CompletionQuery q = jsp::completion_query(before);
+    if (!q.valid) return @[];
+    const NSUInteger typed = [NSString stringWithUTF8String:q.prefix.c_str()].length;
+    if (typed < range.length) return @[];
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    for (const std::string& name : jsp::filter_completions(_hooks.complete(q.path), q.prefix)) {
+        NSString* n = [NSString stringWithUTF8String:name.c_str()];
+        if (n.length >= typed) [out addObject:[n substringFromIndex:typed - range.length]];
+    }
+    if (index && out.count) *index = 0;
+    return out;
+}
+
 - (void)windowWillClose:(NSNotification*)n {
     [_check invalidate];
     _check = nil;
@@ -599,13 +629,21 @@ public:
         [it->second invalidate];
         timers.erase(it);
     }
-    std::string choose_script_file() override {
-        NSOpenPanel* p = [NSOpenPanel openPanel];
-        p.canChooseFiles = YES;
-        p.canChooseDirectories = NO;
-        p.allowsMultipleSelection = NO;
-        p.allowedFileTypes = @[ @"js" ];
-        p.title = @"Choose a JS Panel script";
+    std::string choose_file(const jsp::FileChoice& choice) override {
+        NSString* ext = [NSString stringWithUTF8String:choice.extension.c_str()];
+        NSSavePanel* p = nil;
+        if (choice.save) {
+            p = [NSSavePanel savePanel];
+            p.nameFieldStringValue = [NSString stringWithUTF8String:choice.name.c_str()];
+        } else {
+            NSOpenPanel* open = [NSOpenPanel openPanel];
+            open.canChooseFiles = YES;
+            open.canChooseDirectories = NO;
+            open.allowsMultipleSelection = NO;
+            p = open;
+        }
+        p.allowedFileTypes = @[ ext ];
+        p.title = [NSString stringWithUTF8String:choice.title.c_str()];
         if ([p runModal] != NSModalResponseOK || !p.URL.fileSystemRepresentation) return {};
         return p.URL.fileSystemRepresentation;
     }

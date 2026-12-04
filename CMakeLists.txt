@@ -98,16 +98,31 @@ target_include_directories(qjs SYSTEM PUBLIC "${QJS_DIR}")
 target_compile_definitions(qjs PRIVATE _GNU_SOURCE $<$<BOOL:${WIN32}>:WIN32_LEAN_AND_MEAN>)
 target_compile_options(qjs PRIVATE $<IF:$<BOOL:${WIN32}>,/w,-w>)
 
+add_library(miniz STATIC "${CMAKE_SOURCE_DIR}/third_party/miniz/miniz.c")
+target_include_directories(miniz SYSTEM PUBLIC "${CMAKE_SOURCE_DIR}/third_party/miniz")
+target_compile_options(miniz PRIVATE $<IF:$<BOOL:${WIN32}>,/w,-w>)
+
 file(GLOB COMP_SRC CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/src/core/*.cpp"
   "${CMAKE_SOURCE_DIR}/src/platform/${PLATFORM_DIR}/*.cpp"
   "${CMAKE_SOURCE_DIR}/src/platform/${PLATFORM_DIR}/*.mm")
-set(LODASH_JS "${CMAKE_SOURCE_DIR}/third_party/lodash/lodash.js")
-set(LODASH_CPP "${CMAKE_BINARY_DIR}/generated/lodash_js.cpp")
-add_custom_command(OUTPUT "${LODASH_CPP}"
-  COMMAND "${CMAKE_COMMAND}" -DLODASH_JS=${LODASH_JS} -DOUT=${LODASH_CPP} -P "${CMAKE_SOURCE_DIR}/cmake/embed_lodash.cmake"
-  DEPENDS "${LODASH_JS}" "${CMAKE_SOURCE_DIR}/cmake/embed_lodash.cmake")
-list(APPEND COMP_SRC "${LODASH_CPP}")
+set(BUNDLED_JS
+  "lodash=${CMAKE_SOURCE_DIR}/third_party/lodash/lodash.js"
+  "docs/Flags.js=${CMAKE_SOURCE_DIR}/third_party/smp_docs/Flags.js"
+  "docs/Helpers.js=${CMAKE_SOURCE_DIR}/third_party/smp_docs/Helpers.js"
+  "docs/Codepages.js=${CMAKE_SOURCE_DIR}/third_party/smp_docs/Codepages.js")
+set(BUNDLED_DEPS "")
+foreach(entry IN LISTS BUNDLED_JS)
+  string(REGEX REPLACE "^[^=]*=" "" path "${entry}")
+  list(APPEND BUNDLED_DEPS "${path}")
+endforeach()
+set(BUNDLED_CPP "${CMAKE_BINARY_DIR}/generated/bundled_js.cpp")
+string(REPLACE ";" "|" BUNDLED_ARG "${BUNDLED_JS}")
+add_custom_command(OUTPUT "${BUNDLED_CPP}"
+  COMMAND "${CMAKE_COMMAND}" "-DFILES=${BUNDLED_ARG}" -DOUT=${BUNDLED_CPP} -P "${CMAKE_SOURCE_DIR}/cmake/embed_js.cmake"
+  DEPENDS ${BUNDLED_DEPS} "${CMAKE_SOURCE_DIR}/cmake/embed_js.cmake"
+  VERBATIM)
+list(APPEND COMP_SRC "${BUNDLED_CPP}")
 if(WIN32)
   list(APPEND COMP_SRC "${PUI_SRC}/platform/win/gdi_canvas.cpp")
 else()
@@ -125,7 +140,7 @@ if(WIN32)
   add_library(foo_js_panel SHARED ${COMP_SRC})
   set_target_properties(foo_js_panel PROPERTIES PREFIX "" SUFFIX ".dll")
   target_link_libraries(foo_js_panel PRIVATE
-    fb2ksdk pfc qjs
+    fb2ksdk pfc qjs miniz
     "${SDK}/foobar2000/shared/${JSP_SHARED_LIB}"
     user32 gdi32 shell32 ole32 oleaut32 uuid comctl32 comdlg32 advapi32 shlwapi winmm msimg32 gdiplus uxtheme urlmon)
 else()
@@ -139,7 +154,7 @@ else()
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${JSP_BUNDLE_VERSION}"
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/cmake/mac/Info.plist.in")
   target_compile_options(foo_js_panel PRIVATE -fobjc-arc)
-  target_link_libraries(foo_js_panel PRIVATE fb2ksdk pfc qjs
+  target_link_libraries(foo_js_panel PRIVATE fb2ksdk pfc qjs miniz
     "-framework Cocoa" "-framework CoreGraphics" "-framework CoreText" "-framework ImageIO"
     "-framework QuartzCore" "-framework CoreFoundation" "-framework Security" "-framework WebKit")
 endif()
