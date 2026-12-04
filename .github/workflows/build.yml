@@ -221,7 +221,7 @@ jobs:
 
       - name: Zip bundle
         working-directory: foo_js_panel/build-mac
-        run: ditto -c -k --keepParent foo_js_panel.component foo_js_panel-mac.zip
+        run: ditto -c -k --norsrc --noqtn --keepParent foo_js_panel.component foo_js_panel-mac.zip
 
       - name: Upload foo_js_panel.component
         uses: actions/upload-artifact@v7
