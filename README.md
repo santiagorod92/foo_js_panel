@@ -38,6 +38,7 @@ foobar2000. No Python, no command line.
 | Run **Eole**, **CaTRoX** or another Columns UI + Spider Monkey Panel theme | JS Panel + Panels UI | [Running the Eole theme](#running-the-eole-theme) (CaTRoX and others: the same steps with their `.fcl`) |
 | Add one scripted panel to foobar2000's Default UI | JS Panel | [Installation](#installation) |
 | Run a script written for JScript Panel 3 or WSH Panel Mod | JS Panel | [JScript Panel 3 scripts](#jscript-panel-3-scripts), [WSH Panel Mod scripts](#wsh-panel-mod-scripts) |
+| Have an AI assistant (Claude, Cursor, VS Code…) write and fix panel scripts | JS Panel | [AI assistants (MCP)](#ai-assistants-mcp) |
 | Bring back **fooAvA** | Panels UI only | [Setting up fooAvA](https://github.com/santiagorod92/foo_ui_panels#setting-up-fooava) |
 
 ## Screenshots
@@ -153,6 +154,48 @@ its scripts in `js/`, ready to edit:
 
 Both components work without the other. The two share their drawing code (Panels UI's `gfx::Canvas`, GDI+ on Windows and
 CoreGraphics/CoreText on macOS), so text and shapes look the same in both.
+
+## AI assistants (MCP)
+
+JS Panel has a built-in [Model Context Protocol](https://modelcontextprotocol.io) server, so an AI
+assistant can build and fix panels in your running foobar2000: read a panel's script, write a new
+one, look at a screenshot of the result, click it, read its errors and console, and look up the API.
+It is the same on Windows and macOS, and needs nothing else installed. For the skin around the
+panels (layout, buttons, images), [Panels UI](https://github.com/santiagorod92/foo_ui_panels#ai-assistants-mcp)
+has its own MCP server; connect both and the assistant can work on a whole theme like Eole.
+
+1. **View › JS Panel › MCP server › Enabled.** The server listens on `http://127.0.0.1:41750/mcp`
+   (the next free port up to 41759 if that one is taken), only on this computer.
+2. **View › JS Panel › MCP server › Copy client setup** copies the URL, the token and ready-made
+   configuration for:
+   - **Claude Code:** `claude mcp add --transport http foo_js_panel http://127.0.0.1:41750/mcp --header "Authorization: Bearer <token>"`
+   - **Cursor, VS Code, Windsurf** and other clients that speak HTTP: an `mcpServers` entry with
+     `"url"` and an `Authorization` header.
+   - **Claude Desktop** and other clients that only run local commands: the same through
+     [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) (needs Node.js).
+3. Ask, for example: *"Make the panel called Browser show the playing track's cover with the title
+   under it, and a progress bar at the bottom."*
+
+| Tool | What it does |
+|---|---|
+| `list_panels` | the open panels: id, name, script file, status or error, size, API names the script used that JS Panel lacks |
+| `get_panel_script` / `set_panel_script` | read a panel's script; replace it (syntax-checked first, written to its file, reloaded; the result has the status, error and console) |
+| `list_files` / `read_file` / `search_files` | the files of a theme made of several scripts (`list_panels` gives each panel's files: its script, what it `include`s and imports) |
+| `edit_file` / `write_file` | change a file: a unique piece of text replaced (best for big theme files) or the whole file; scripts are syntax-checked first and the panels that use the file reload and report their status and console |
+| `screenshot_panel` | the panel as a PNG, painted by its own `on_paint` |
+| `send_mouse` | a click, double-click, move or wheel at a point in the panel |
+| `evaluate` | JavaScript in the panel's global scope, like the editor's console (the script's state, `fb.*`, `plman.*`…) |
+| `get_console` / `reload_panel` | the status, full error with stack and `console.log` lines; reload from the file |
+| `get_api_reference` / `get_samples` / `check_script` | the API (this README's reference and the typings), the built-in samples, a syntax check |
+| `read_log` / `get_diagnostics` | `foo_js_panel.log` and the *Copy diagnostics* report |
+
+**Security.** Anything that can call the server can run code in foobar2000 (`evaluate`, and scripts
+can start programs), so it is off until you turn it on, accepts connections from this computer only,
+requires the token on every request and refuses requests from web pages (Host and Origin checks).
+*MCP server › New token* replaces the token, and clients with the old one are refused. Before
+`set_panel_script` first overwrites a script file, it keeps the original in
+`<profile>/foo_js_panel/backups/`. Files can only be read and written in the profile folder and in the
+folders of the open panels' scripts.
 
 ## Columns UI themes (Eole and others)
 
@@ -462,6 +505,7 @@ make win11-arm-smoke ARCH=arm64ec   # same in the Windows 11 ARM VM (also x64, x
 make win11-arm-menus ARCH=arm64ec   # a popup menu, an InputBox and keys in the VM, with screenshots
 make win11-arm-images ARCH=arm64ec  # off-screen images and translucent shapes in the VM, with a screenshot
 make mac-vm-features / make win11-arm-features ARCH=arm64ec   # SMP docs files, jsp:ui, a dynamic main menu command, GetWaveformAsync and the typings in a real foobar2000
+make mac-vm-mcp / make win11-arm-mcp ARCH=arm64ec   # the MCP server: every tool through scripts/mcp-check.sh (curl), the panel's PNG in build/ui-test/
 make win11-arm-dragdrop ARCH=arm64ec  # a real mouse drag between two panels + the track clipboard in the VM
 make win11-arm-dragdrop-windowless ARCH=arm64ec  # the same drag onto a windowless panel (Panels UI's drop target)
 make mac-dragdrop  # the same in this Mac's foobar2000 (moves the pointer; needs Accessibility)

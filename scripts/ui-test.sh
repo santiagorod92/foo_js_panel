@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 usage() {
   cat <<'USAGE'
-Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay|features)
+Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay|features|mcp)
        scripts/ui-test.sh win11-arm catrox
        scripts/ui-test.sh win11-arm menus|images|wheel|editor
 Runs tests/scripts/smoke.js in a real foobar2000, hosted by Panels UI through the
@@ -42,6 +42,10 @@ features builds tests/scripts/features.js from the built-in Waveform seekbar sam
 SMP's docs files from fb.ComponentPath (built in), the jsp:ui module, a fb.RegisterMainMenuCommand command run
 through fb.RunMainMenuCommand, utils.GetWaveformAsync on the active playlist's first track and the
 Write API typings menu command; then takes a screenshot of the waveform.
+mcp turns on the MCP server (View > JS Panel > MCP server) with a test token, runs a copy of
+tests/scripts/mcp.js and drives the server with scripts/mcp-check.sh (win11-arm: through an ssh
+tunnel to the guest's port): every tool on the first panel, the PNG from screenshot_panel lands in
+build/ui-test/. The server's setting and token are put back afterwards.
 wsh runs tests/scripts/wsh.js, a WSH Panel Mod style script (@feature header, GetColorDUI,
 GetSysColor, VBArrays, Enumerator, a timer object with on_timer, a style text render, the
 lowercase MeasureString fields), asserts that reading a name JS Panel lacks is logged, and takes a
@@ -75,7 +79,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="$1"
 SCENARIO="${2:-smoke}"
-case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
+case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
 SHOTS="$REPO/build/ui-test"
 mkdir -p "$SHOTS"
 if [ "$SCENARIO" = textdisplay ]; then
@@ -97,6 +101,10 @@ TEXTDISPLAY_EXPECT=('foo_js_panel .* QuickJS' 'textdisplay: lines=[4-9][0-9] bar
 ACTIVE_SKIN='cfg_var.2A7E4C11-8B3F-4D6A-9E52-1C8F3A6B0D24'
 DEFAULT_SCRIPT='cfg_var.4876F6EE-F0D3-47D7-BFA4-58D677FC9ADF'
 VERBOSE='cfg_var.BBE2ECF8-9204-42D9-A7F1-0D5293B95080'
+MCP_ENABLED='cfg_var.6D3B1F84-2A7C-4E19-9B52-C1087FE34D26'
+MCP_TOKEN='cfg_var.0E8C4A17-93D2-4B6F-A83E-5F21B97C06D4'
+MCP_TEST_TOKEN='ui-test-token-0123456789abcdef'
+MCP_EXPECT=('foo_js_panel .* QuickJS' 'mcp: ready' 'server listening on http://127[.]0[.]0[.]1:[0-9]+/mcp' 'mcp: applied' 'mcp: click 20,20 n=1')
 SKIN=panels-ui-embed
 [ "$SCENARIO" = windowless ] && SKIN=panels-ui-windowless
 [ "$SCENARIO" = dragdrop ] && [ "${WINDOWLESS:-0}" = 1 ] && SKIN=panels-ui-dragdrop-windowless
@@ -189,6 +197,13 @@ mac_restore() {
   m "MAC_LOCAL_STATE='$MAC_LOCAL_STATE' '$MAC_REPO/scripts/mac-local.sh' --restore"
   if [ -n "$MAC_PREV_VERBOSE" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',$MAC_PREV_VERBOSE);\""
   else m "sqlite3 '$MAC_DB' \"delete from configInts where name='$VERBOSE';\""; fi
+  if [ "$SCENARIO" = mcp ]; then
+    if [ -n "$MAC_PREV_MCP" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',$MAC_PREV_MCP);\""
+    else m "sqlite3 '$MAC_DB' \"delete from configInts where name='$MCP_ENABLED';\""; fi
+    if [ -n "$MAC_PREV_MCP_TOKEN" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MAC_PREV_MCP_TOKEN');\""
+    else m "sqlite3 '$MAC_DB' \"delete from configStrings where name='$MCP_TOKEN';\""; fi
+    m "find '$MAC_PROFILE/foo_js_panel/backups' -name 'mcp.js.*.orig' -delete 2>/dev/null; rmdir '$MAC_PROFILE/foo_js_panel/backups' 2>/dev/null; true"
+  fi
   if [ -n "${MAC_SKINS_BEFORE:-}" ]; then
     local d
     for d in $(m "ls '$MAC_PROFILE/foo_ui_panels-skins'"); do
@@ -212,6 +227,8 @@ mac_smoke() {
   MAC_LOG="$MAC_PROFILE/foo_js_panel.log"
   MAC_LOCAL_STATE="$(m 'mktemp -d')"
   MAC_PREV_VERBOSE="$(m "sqlite3 '$MAC_DB' \"select value from configInts where name='$VERBOSE'\"")"
+  MAC_PREV_MCP="$(m "sqlite3 '$MAC_DB' \"select value from configInts where name='$MCP_ENABLED'\"")"
+  MAC_PREV_MCP_TOKEN="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='$MCP_TOKEN'\"")"
   local crashes_before; crashes_before="$(mac_crashes)"
   trap mac_restore EXIT
   if [ "$SCENARIO" = catrox ]; then
@@ -237,13 +254,14 @@ mac_smoke() {
     script="$MAC_LOCAL_STATE/catrox.js"
     m "sed \"s|CATROX_FCL|\$HOME/jsp-test/catrox/layout/theme.fcl|\" '$MAC_REPO/tests/scripts/catrox.js' > '$script'"
   fi
-  if [ "$SCENARIO" = reload ]; then
-    script="$MAC_LOCAL_STATE/reload.js"
-    m "cp '$MAC_REPO/tests/scripts/reload.js' '$script'"
+  if [ "$SCENARIO" = reload ] || [ "$SCENARIO" = mcp ]; then
+    script="$MAC_LOCAL_STATE/$SCENARIO.js"
+    m "cp '$MAC_REPO/tests/scripts/$SCENARIO.js' '$script'"
   fi
   mac_quit
   m "MAC_LOCAL_STATE='$MAC_LOCAL_STATE' '$MAC_REPO/scripts/mac-local.sh' --panels-ui --skin '$MAC_REPO/tests/skins/$SKIN' --script '$script'"
   m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',1);\""
+  [ "$SCENARIO" = mcp ] && m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',1); insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');\""
   if [ "$SCENARIO" = layout ]; then
     MAC_PREV_MODULE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
     MAC_PREV_LAYOUT_ID="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='Mac.UI.layoutID'\"")"
@@ -273,6 +291,7 @@ mac_smoke() {
   [ "$SCENARIO" = audio ] && ready='audio: level' && EXPECT=("${AUDIO_EXPECT[@]}")
   [ "$SCENARIO" = textdisplay ] && ready='textdisplay: scrolled' && EXPECT=("${TEXTDISPLAY_EXPECT[@]}")
   [ "$SCENARIO" = features ] && ready='features: typings' && EXPECT=("${FEATURES_EXPECT[@]}")
+  [ "$SCENARIO" = mcp ] && ready='mcp: ready' && EXPECT=("${MCP_EXPECT[@]}")
   [ "$SCENARIO" = layout ] && ready='layout: default' && EXPECT=('foo_js_panel .* QuickJS' 'layout: A [0-9]+' 'layout: B [0-9]+' 'layout: default [0-9]+')
   for _ in $(seq 1 60); do
     log="$(mac_log)"
@@ -287,6 +306,21 @@ mac_smoke() {
       grep -aq 'reload: generation 2' <<<"$log" && break
       sleep 1
     done
+  fi
+  if [ "$SCENARIO" = mcp ]; then
+    local port url
+    port="$(grep -aoE 'server listening on http://127[.]0[.]0[.]1:[0-9]+' <<<"$log" | tail -1 | sed 's/.*://')"
+    [ -n "$port" ] || fail "the MCP server didn't start"
+    url="http://127.0.0.1:$port/mcp"
+    say "mcp-check $url"
+    if [ "$PLATFORM" = mac-vm ]; then
+      m "MCP_CHECK_VERBOSE=${MCP_CHECK_VERBOSE:-0} bash '$MAC_REPO/scripts/mcp-check.sh' '$url' '$MCP_TEST_TOKEN' '$MAC_LOCAL_STATE/mcp.png' '$script'" || fail "mcp-check failed"
+      m "cat '$MAC_LOCAL_STATE/mcp.png'" > "$SHOTS/mac-vm-mcp-panel.png"
+    else
+      "$REPO/scripts/mcp-check.sh" "$url" "$MCP_TEST_TOKEN" "$SHOTS/mac-mcp-panel.png" "$script" || fail "mcp-check failed"
+    fi
+    say "panel screenshot from MCP: $SHOTS/$PLATFORM-mcp-panel.png"
+    log="$(mac_log)"
   fi
   if [ "$SCENARIO" = menus ]; then
     mac_wait() {
@@ -426,7 +460,9 @@ VM_PREV=""
 VM_DIRS=()
 win11_arm_restore() {
   "$VM" cfg "insert or replace into configStrings(name,value) values('$ACTIVE_SKIN','$VM_PREV');
-             delete from configStrings where name='$DEFAULT_SCRIPT'; delete from configInts where name='$VERBOSE';" >/dev/null 2>&1 || true
+             delete from configStrings where name='$DEFAULT_SCRIPT'; delete from configInts where name='$VERBOSE';
+             delete from configInts where name='$MCP_ENABLED'; delete from configStrings where name='$MCP_TOKEN';" >/dev/null 2>&1 || true
+  [ -n "${VM_TUNNEL:-}" ] && kill "$VM_TUNNEL" 2>/dev/null
   local d
   for d in "${VM_DIRS[@]+"${VM_DIRS[@]}"}"; do "$VM" ssh "rmdir /s /q \"$d\"" >/dev/null 2>&1 || true; done
   "$VM" fb2k start >/dev/null 2>&1 || true
@@ -492,7 +528,7 @@ win11_arm_smoke() {
     done
     VM_SKINS_BEFORE="$("$vm" ssh "dir /b \"$skins_win\"" 2>/dev/null | tr -d '\r')"
   fi
-  if [ "$SCENARIO" = import ] || [ "$SCENARIO" = catrox ] || [ "$SCENARIO" = smoke ] || [ "$SCENARIO" = windowless ] || [ "${WINDOWLESS:-0}" = 1 ]; then
+  if [ "$SCENARIO" = import ] || [ "$SCENARIO" = catrox ] || [ "$SCENARIO" = smoke ] || [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = windowless ] || [ "${WINDOWLESS:-0}" = 1 ]; then
     local pui="$REPO/../foo_ui_panels/build-$arch/foo_ui_panels.dll"
     [ "$arch" = x64 ] && pui="$REPO/../foo_ui_panels/build/foo_ui_panels.dll"
     [ -f "$pui" ] || fail "no $pui (build foo_ui_panels for $arch)"
@@ -502,6 +538,9 @@ win11_arm_smoke() {
   sql="insert or replace into configStrings(name,value) values('$ACTIVE_SKIN','$SKIN');
        insert or replace into configStrings(name,value) values('$DEFAULT_SCRIPT','C:\\Users\\tester\\AppData\\Local\\Temp\\jsp-scripts\\$SCENARIO.js');
        insert or replace into configInts(name,value) values('$VERBOSE',1);"
+  [ "$SCENARIO" = mcp ] && sql+="
+       insert or replace into configInts(name,value) values('$MCP_ENABLED',1);
+       insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');"
   "$vm" cfg "$sql" >/dev/null 2>&1
   say "deploy $(basename "$dll") ($arch)"
   "$vm" deploy "$dll" >/dev/null
@@ -540,6 +579,21 @@ win11_arm_smoke() {
     sleep 2
     "$vm" shot "$SHOTS/win11-arm-$arch-properties.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-properties.png"
     "$vm" key esc >/dev/null
+  elif [ "$SCENARIO" = mcp ]; then
+    EXPECT=("${MCP_EXPECT[@]}")
+    wait_log 'mcp: ready' || fail "the panel never painted"
+    local port lport=41799
+    port="$(grep -aoE 'server listening on http://127[.]0[.]0[.]1:[0-9]+' <<<"$log" | tail -1 | sed 's/.*://')"
+    [ -n "$port" ] || fail "the MCP server didn't start"
+    ssh -p "${WIN11_SSH_PORT:-2223}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ExitOnForwardFailure=yes -o LogLevel=ERROR \
+      -N -L "$lport:127.0.0.1:$port" tester@127.0.0.1 &
+    VM_TUNNEL=$!
+    sleep 3
+    say "mcp-check through the tunnel to the guest's port $port"
+    "$REPO/scripts/mcp-check.sh" "http://127.0.0.1:$lport/mcp" "$MCP_TEST_TOKEN" "$SHOTS/win11-arm-$arch-mcp-panel.png" 'C:\Users\tester\AppData\Local\Temp\jsp-scripts\mcp.js' || fail "mcp-check failed"
+    kill "$VM_TUNNEL" 2>/dev/null; VM_TUNNEL=""
+    "$vm" ssh "del /q \"$profile_win\\foo_js_panel\\backups\\mcp.js.*.orig\"" >/dev/null 2>&1 || true
+    log="$(vm_log)"
   elif [ "$SCENARIO" = audio ]; then
     EXPECT=("${AUDIO_EXPECT[@]}")
     wait_log 'audio: level' || true

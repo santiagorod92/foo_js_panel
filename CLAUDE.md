@@ -12,7 +12,7 @@ x86 DLL at the zip root.
   `sample_script`), unit-tested on a recording canvas. fb2k glue is platform-free in `src/core`
   (`panel`, `settings`, `diagnostics_collect`) and only includes `../fb2k.h`. Windowing is per
   platform in `src/platform/{win,mac}` behind `jsp::Surface`; `make check-portable` compiles
-  `src/core` without Windows headers.
+  `src/core` and `src/mcp` without Windows headers.
 - **Every change is verified on both platforms before it ships:** (1) `make test` +
   `make check-portable`, new API covered by a test in `tests/test_js_engine.cpp`; (2) `make
   build-all`; (3) runtime: `make mac-vm-smoke` (the terminal-mac VM; `make mac-smoke` = this Mac's own
@@ -46,9 +46,15 @@ anything repo-specific stays in the repo's own sections.
   server's search) and `biography` (`artist_info`), and JS Panel's `navidrome` script object.
   `navidrome_lyrics_api` feeds Panels UI's `lyrics_panel` and JS Panel's `navidrome.GetLyricsAsync`.
 - **Shared source:** foo_js_panel compiles foo_ui_panels' `src/gfx/canvas.h` and its backends
-  (`src/platform/win/gdi_canvas.*`, `src/platform/mac/mac_canvas.*`) from the sibling checkout
-  (`PANELS_UI_SRC`); its CI checks foo_ui_panels out next to it. A change to those files is
-  built in both repos in the same round.
+  (`src/platform/win/gdi_canvas.*`, `src/platform/mac/mac_canvas.*`) and `src/mcp/` from the
+  sibling checkout (`PANELS_UI_SRC`); its CI checks foo_ui_panels out next to it. A change to those
+  files is built in both repos in the same round, and foo_ui_panels is pushed first.
+- **MCP servers:** foo_ui_panels (skins, port 41760+) and foo_js_panel (panel scripts, port 41750+)
+  each serve MCP on 127.0.0.1, off by default, a Bearer token on every request, *View › <component>
+  › MCP server*. The SDK-free core is foo_ui_panels' `src/mcp/` (`pui::mcp`: JSON, HTTP, JSON-RPC,
+  listener, PNG, `on_thread`, the file tools with per-component roots, check and after-write hooks),
+  tested in foo_ui_panels' `tests/test_mcp.cpp`; each component only adds its tools and lifecycle.
+  `scripts/mcp-check.sh` (curl) in each repo drives every tool in a real foobar2000.
 - **Hosting:** Panels UI hosts JS Panel like any foreign UI element, by name
   (`$panel(<name>,JS Panel,…)`), and hands it the skin's `panel.<name>.script` through the
   `js_panel_api.h` contract (foo_js_panel's original, vendored byte-identical in foo_ui_panels):
@@ -549,6 +555,23 @@ anything repo-specific stays in the repo's own sections.
   caps, id limited to `[A-Za-z0-9{}_.-]`; installs into `.<id>.partial` then renames over the old copy. Panel menu
   *Import package…* / *Export package…* (only while a package runs); `Surface::choose_file(FileChoice)` is the one
   open/save dialog (it replaced `choose_script_file`).
+- **MCP server:** embedded, not a separate package (the reference foo_ui_webview2 one is Node over CDP; JS
+  Panel has no CDP, so only the component can reach live panels). The core is foo_ui_panels' `src/mcp/`
+  (Shared conventions › MCP servers): `Json`, HTTP/1.1 parsing, JSON-RPC (Streamable HTTP, plain JSON
+  replies, no SSE: GET is 405, a notification is 202), a `Listener` (one thread, `select` + one
+  connection at a time, Winsock/POSIX in one file, `SO_NOSIGPIPE`/`MSG_NOSIGNAL`) and the file tools. Every request needs `Authorization: Bearer <token>`, a
+  local Host name (any port, so an ssh tunnel works) and no foreign Origin (DNS rebinding); it binds
+  127.0.0.1 only, port 41750 or the next nine. `src/mcp/mcp_tools.cpp` is the fb2k glue: the tools run on the
+  main thread (`mcp::on_thread` over `fb2k::inMainThread`, a 30 s wait that gives up when foobar2000 quits), off by default
+  (`cfg_var.6D3B1F84-…`), token in `cfg_var.0E8C4A17-…`, menu *View › JS Panel › MCP server*.
+  `get_api_reference` serves the README's "What's implemented" section (embedded as `bundled_js("readme")`)
+  and `api_typings()`, so the docs never drift. `screenshot_panel` paints through `pixels_canvas` and
+  `img::encode_png` (miniz). `set_panel_script` refuses a syntax error and keeps the first original in
+  `backups/`. The file tools are rooted at the profile and the folders of the open panels' source files;
+  a `.js` write is syntax-checked first and reloads the panels whose `source_files()` include it. A panel's console lines carry a running count (`console_since`), so the editor and the MCP
+  don't take lines from each other. `make mac-vm-mcp` / `win11-arm-mcp` drive every tool with
+  `scripts/mcp-check.sh` (curl; win11-arm through an ssh tunnel). The guest's `/bin/bash` is 3.2, which
+  mangles `\"` inside a nested `"$(…)"`: build JSON bodies in a variable first.
 - **Hardening:** 5 s budget per call (interrupt handler), 512 MB runtime memory, 1 MB stack. A
   script error stops the script (timers killed) and the panel paints the error + stack, like SMP.
 - **Windowless panels** (`windowless.cpp`, see Shared conventions › Windowless panels):
@@ -648,6 +671,8 @@ anything repo-specific stays in the repo's own sections.
 - `src/core/audio_meters.{h,cpp}` — AudioWizard's real-time meters (BS.1770), tested in `tests/test_audio_meters.cpp`.
 - `src/core/theme_patches.{h,cpp}` — Eole's and Georgia-ReBORN's in-memory patches, applied by `include()` and `JsEngine::load`.
 - `src/core/waveform.{h,cpp}` — `WaveformBuilder` (peaks/RMS per point), tested in `tests/test_waveform.cpp`.
+- `src/mcp/mcp_tools.{h,cpp}` — the MCP tools over `Panel`, settings and lifecycle; its `mcp/mcp.h` and
+  `mcp/mcp_files.h` includes are foo_ui_panels' `src/mcp/` (the shared core, through `PANELS_UI_SRC`).
 - `src/core/ui_module.{h,cpp}` — the `jsp:ui` module source. `src/core/packages.{h,cpp}` — package zip read/install/zip,
   tested in `tests/test_packages.cpp`. `src/core/bundled_js.h` — the embedded files (`build*/generated/bundled_js.cpp`).
 - `tools/fcl_extract.py` + `scripts/theme-check.sh` (`make theme-check`) — pull every Spider

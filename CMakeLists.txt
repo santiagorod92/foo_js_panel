@@ -104,13 +104,15 @@ target_compile_options(miniz PRIVATE $<IF:$<BOOL:${WIN32}>,/w,-w>)
 
 file(GLOB COMP_SRC CONFIGURE_DEPENDS
   "${CMAKE_SOURCE_DIR}/src/core/*.cpp"
+  "${CMAKE_SOURCE_DIR}/src/mcp/*.cpp"
   "${CMAKE_SOURCE_DIR}/src/platform/${PLATFORM_DIR}/*.cpp"
   "${CMAKE_SOURCE_DIR}/src/platform/${PLATFORM_DIR}/*.mm")
 set(BUNDLED_JS
   "lodash=${CMAKE_SOURCE_DIR}/third_party/lodash/lodash.js"
   "docs/Flags.js=${CMAKE_SOURCE_DIR}/third_party/smp_docs/Flags.js"
   "docs/Helpers.js=${CMAKE_SOURCE_DIR}/third_party/smp_docs/Helpers.js"
-  "docs/Codepages.js=${CMAKE_SOURCE_DIR}/third_party/smp_docs/Codepages.js")
+  "docs/Codepages.js=${CMAKE_SOURCE_DIR}/third_party/smp_docs/Codepages.js"
+  "readme=${CMAKE_SOURCE_DIR}/README.md")
 set(BUNDLED_DEPS "")
 foreach(entry IN LISTS BUNDLED_JS)
   string(REGEX REPLACE "^[^=]*=" "" path "${entry}")
@@ -123,6 +125,8 @@ add_custom_command(OUTPUT "${BUNDLED_CPP}"
   DEPENDS ${BUNDLED_DEPS} "${CMAKE_SOURCE_DIR}/cmake/embed_js.cmake"
   VERBATIM)
 list(APPEND COMP_SRC "${BUNDLED_CPP}")
+file(GLOB PUI_MCP_SRC "${PUI_SRC}/mcp/*.cpp")
+list(APPEND COMP_SRC ${PUI_MCP_SRC})
 if(WIN32)
   list(APPEND COMP_SRC "${PUI_SRC}/platform/win/gdi_canvas.cpp")
 else()

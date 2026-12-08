@@ -4,6 +4,7 @@
 #include "fs_util.h"
 #include "js_api_util.h"
 #include "log.h"
+#include "../mcp/mcp_tools.h"
 #include "panel.h"
 #include "platform.h"
 
@@ -23,6 +24,7 @@ constexpr GUID kHotReloadCmdGuid = { 0x6F2D8B40, 0x91C3, 0x4E57, { 0xB2, 0x0A, 0
 constexpr GUID kScaleDpiGuid = { 0x5C2E9B71, 0x0A4D, 0x4F36, { 0x8E, 0x13, 0xB7, 0x62, 0xD9, 0x04, 0x3A, 0xC8 } };
 constexpr GUID kScaleDpiCmdGuid = { 0xA3F07D52, 0x6E19, 0x4B8C, { 0x95, 0x2D, 0x41, 0xC8, 0x7B, 0xE6, 0x10, 0x9F } };
 constexpr GUID kTypingsCmdGuid = { 0x8B41D2E7, 0x3F06, 0x4C9A, { 0xB7, 0x5E, 0x12, 0xA8, 0x6D, 0xF3, 0x09, 0x4C } };
+constexpr GUID kMcpGroupGuid = { 0x47A2C9E5, 0x1B86, 0x4D3F, { 0x8E, 0x07, 0x92, 0x6C, 0xF1, 0x3A, 0x58, 0xB4 } };
 constexpr GUID kDefaultScriptGuid = { 0x4876F6EE, 0xF0D3, 0x47D7, { 0xBF, 0xA4, 0x58, 0xD6, 0x77, 0xFC, 0x9A, 0xDF } };
 
 cfg_bool cfg_verbose(kVerboseGuid, false);
@@ -42,6 +44,52 @@ mainmenu_group_popup_factory g_group(kMenuGroupGuid, mainmenu_groups::view, main
 
 mainmenu_group_popup_factory g_scriptGroup(kScriptCommandsGuid, kMenuGroupGuid, mainmenu_commands::sort_priority_base,
                                            "Script commands");
+
+mainmenu_group_popup_factory g_mcpGroup(kMcpGroupGuid, kMenuGroupGuid, mainmenu_commands::sort_priority_dontcare, "MCP server");
+
+class McpCommands : public mainmenu_commands {
+public:
+    enum { kEnabled, kCopySetup, kNewToken, kCount };
+    t_uint32 get_command_count() override { return kCount; }
+    GUID get_command(t_uint32 i) override {
+        GUID g = { 0x9C51E7B3, 0x4F28, 0x4A0D, { 0xB6, 0x1E, 0x73, 0xD0, 0x2A, 0x95, 0xC4, 0x60 } };
+        g.Data4[7] = (unsigned char)(g.Data4[7] + i);
+        return g;
+    }
+    void get_name(t_uint32 i, pfc::string_base& out) override {
+        out = i == kEnabled ? "Enabled" : i == kCopySetup ? "Copy client setup" : "New token";
+    }
+    bool get_description(t_uint32 i, pfc::string_base& out) override {
+        out = i == kEnabled ? "Serve the Model Context Protocol on 127.0.0.1 so AI assistants can read, write, run and screenshot the panels' scripts (token required)."
+            : i == kCopySetup ? "Copy the server's URL, token and the configuration for Claude Code, Claude Desktop, Cursor and VS Code."
+                              : "Replace the token; clients using the old one are refused.";
+        return true;
+    }
+    GUID get_parent() override { return kMcpGroupGuid; }
+    bool get_display(t_uint32 i, pfc::string_base& text, t_uint32& flags) override {
+        get_name(i, text);
+        flags = i == kEnabled && mcp_enabled() ? flag_checked : 0;
+        return true;
+    }
+    void execute(t_uint32 i, service_ptr_t<service_base>) override {
+        if (i == kEnabled) {
+            set_mcp_enabled(!mcp_enabled());
+            const std::string msg = mcp_enabled() ? "The MCP server is " + mcp_status() + ".\n\nUse View > JS Panel > MCP server > Copy client setup to connect an AI assistant."
+                                                  : std::string("The MCP server is off.");
+            popup_message::g_show(msg.c_str(), "JS Panel");
+            return;
+        }
+        if (i == kNewToken) mcp_new_token();
+        if (mcp_status().rfind("listening", 0) != 0) {
+            popup_message::g_show(("The MCP server is " + mcp_status() + ". Turn it on with View > JS Panel > MCP server > Enabled.").c_str(), "JS Panel");
+            return;
+        }
+        const std::string setup = mcp_setup_text();
+        const bool ok = ui::copy_to_clipboard(setup);
+        popup_message::g_show(((ok ? std::string("Copied to the clipboard:\n\n") : std::string("Couldn't copy to the clipboard:\n\n")) + setup).c_str(), "JS Panel");
+    }
+};
+FB2K_SERVICE_FACTORY(McpCommands);
 
 class ScriptCommands : public mainmenu_commands {
 public:

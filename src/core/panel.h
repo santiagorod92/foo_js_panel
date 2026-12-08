@@ -79,6 +79,14 @@ public:
     std::string bundled_import(const std::string& name) override;
     void missing_api(const std::string& name) override;
     std::string apply_source(const std::string& source);
+    std::string current_source();
+    std::string error() const;
+    std::string evaluate(const std::string& code);
+    std::vector<std::string> console_since(unsigned long long& seen) const;
+    bool snapshot(pui::gfx::Pixels& out);
+    std::vector<std::string> source_files() const { return m_engine ? m_engine->source_files() : std::vector<std::string>(); }
+    int width() const { return m_w; }
+    int height() const { return m_h; }
 
     void paint(pui::gfx::Canvas& canvas);
     void resize(int w, int h);
@@ -281,7 +289,6 @@ private:
     void context_menu(int x, int y);
     void import_package();
     void export_package();
-    std::string current_source();
     titleformat_object::ptr compiled(const std::string& expr);
     void on_now_playing_art(album_art_data::ptr data);
 
@@ -302,7 +309,8 @@ private:
     void load_navidrome_library();
 
     Surface& m_surface;
-    std::vector<std::string> m_consoleLines;
+    std::vector<std::string> m_console;
+    unsigned long long m_consoleTotal = 0, m_editorSeen = 0;
     std::string m_path;
     std::function<void(const std::string&)> m_onScriptChanged;
     std::unique_ptr<JsEngine> m_engine;

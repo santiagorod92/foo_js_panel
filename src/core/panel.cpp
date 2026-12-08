@@ -826,6 +826,32 @@ std::string Panel::current_source() {
     return source;
 }
 
+std::string Panel::error() const { return m_engine && m_engine->failed() ? m_engine->error() : std::string(); }
+
+std::string Panel::evaluate(const std::string& code) {
+    if (!m_engine) return "no script is running";
+    const std::string result = m_engine->evaluate(code);
+    log::info("js", "[" + label(m_path) + "] console: " + code.substr(0, 300) + " = " + result.substr(0, 300));
+    return result;
+}
+
+std::vector<std::string> Panel::console_since(unsigned long long& seen) const {
+    const unsigned long long first = m_consoleTotal - m_console.size();
+    std::vector<std::string> out(m_console.begin() + (std::ptrdiff_t)(std::max(seen, first) - first), m_console.end());
+    seen = m_consoleTotal;
+    return out;
+}
+
+bool Panel::snapshot(pui::gfx::Pixels& out) {
+    if (m_w <= 0 || m_h <= 0 || !m_engine) return false;
+    out.w = m_w;
+    out.h = m_h;
+    out.pargb.assign((size_t)m_w * m_h, 0);
+    auto canvas = pixels_canvas(out, 1.0);
+    if (!canvas) return false;
+    return log::guarded("js", "snapshot", [&] { paint(*canvas); });
+}
+
 void Panel::edit_script() {
     const std::string title = "JS Panel — " + (m_path.empty() ? std::string("built-in sample (saved as a new file on apply)") : m_path);
     const int line = m_engine && m_engine->failed() ? error_line(m_engine->error(), m_path.empty() ? "<sample>" : m_path) : 0;
@@ -833,16 +859,8 @@ void Panel::edit_script() {
                           { [this](const std::string& src) { return apply_source(src); },
                             [this](const std::string& src) { return check_syntax(src, m_path.empty() ? "script.js" : m_path); }, line,
                             [this](const std::string& code) { return m_engine ? m_engine->evaluate(code) : std::string("no script is running"); },
-                            [this](const std::string& code) {
-                                const std::string result = m_engine ? m_engine->evaluate(code) : std::string("no script is running");
-                                log::info("js", "[" + label(m_path) + "] console: " + code + " = " + result.substr(0, 300));
-                                return result;
-                            },
-                            [this]() {
-                                std::vector<std::string> out;
-                                out.swap(m_consoleLines);
-                                return out;
-                            },
+                            [this](const std::string& code) { return evaluate(code); },
+                            [this]() { return console_since(m_editorSeen); },
                             [this](const std::string& path) { return m_engine ? m_engine->completions(path) : std::vector<std::string>(); } });
 }
 
@@ -929,8 +947,9 @@ void Panel::playback(Playback cmd) {
 }
 
 void Panel::console(const std::string& text) {
-    m_consoleLines.push_back(text);
-    if (m_consoleLines.size() > 200) m_consoleLines.erase(m_consoleLines.begin());
+    m_console.push_back(text);
+    ++m_consoleTotal;
+    if (m_console.size() > 200) m_console.erase(m_console.begin());
     const bool err = text.rfind("error: ", 0) == 0;
     log::console(err ? log::Level::Error : log::Level::Info, "js", "[" + label(m_path) + "] " + text);
 }

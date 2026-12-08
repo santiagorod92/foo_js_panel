@@ -3,6 +3,22 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.14.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.13.0...v1.14.0) (2026-12-08)
+
+### Highlights
+- AI assistants can build your panels: JS Panel has a built-in MCP server (*View › JS Panel › MCP
+  server*), so Claude, Cursor, VS Code and other MCP clients can read and write a panel's script, see
+  a screenshot of it, click it, read its errors and look up the API, in the running foobar2000. With
+  Panels UI's own MCP server (1.29.0) next to it, an assistant can work on a whole theme.
+
+### Added
+- MCP server, off by default: local connections only, a token on every request, *Copy client setup*
+  for Claude Code, Claude Desktop, Cursor and VS Code, and *New token*. Tools: `list_panels`,
+  `get_panel_script`, `set_panel_script`, `screenshot_panel`, `send_mouse`, `evaluate`, `get_console`,
+  `reload_panel`, `get_api_reference`, `get_samples`, `check_script`, `read_log`, `get_diagnostics`, and
+  for themes made of several files `list_files`, `read_file`, `search_files`, `edit_file` (a unique piece
+  of text replaced; the panels using the file reload) and `write_file`.
+
 ## [1.13.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.12.2...v1.13.0) (2026-12-04)
 
 ### Highlights
