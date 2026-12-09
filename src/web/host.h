@@ -77,6 +77,7 @@ std::string take_pcm(const std::string& id);
 void start();
 void stop();
 void log_page(const std::string& window, const std::string& level, const std::string& text);
+void evaluate(WebWindow* w, const std::string& code, bool expression, std::function<void(Json)> done);
 void emit_window_state(WebWindow* w);
 
 struct FileDialog {

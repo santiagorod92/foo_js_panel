@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 usage() {
   cat <<'USAGE'
-Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay|features|mcp|webui|webui-gf)
+Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay|features|mcp|webui|webui-gf; win11-arm: webui|webui-gf too)
        scripts/ui-test.sh win11-arm catrox
        scripts/ui-test.sh win11-arm menus|images|wheel|editor
 Runs tests/scripts/smoke.js in a real foobar2000, hosted by Panels UI through the
@@ -85,7 +85,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="$1"
 SCENARIO="${2:-smoke}"
-case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|mac:webui|mac-vm:webui|mac:webui-gf|mac-vm:webui-gf|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
+case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|mac:webui|mac-vm:webui|win11-arm:webui|mac:webui-gf|mac-vm:webui-gf|win11-arm:webui-gf|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
 SHOTS="$REPO/build/ui-test"
 mkdir -p "$SHOTS"
 if [ "$SCENARIO" = textdisplay ]; then
@@ -166,6 +166,9 @@ DEFAULT_UI_MODULE='6EBCE8DE-A55C-4E09-9EFE-A8B6A66D69FD'
 CUSTOM_LAYOUT_ID='93759692-3FF5-4301-8E1A-237D98BCB38F'
 WEB_UI_MODULE='8A3F5C21-6D4E-4B97-A10C-3E72D95846B3'
 WEB_TEMPLATE='cfg_var.2D6B9E14-7C30-4A85-9F42-0B81E65DA327'
+WIN_UI_MODULE='cfg_var.094A28DA-C6E8-4392-BAF1-AD0F29E5B303'
+WIN_UI_KNOWN='cfg_var.AD13B1D4-A6F7-425E-A93B-2A3C7DC37A93'
+WIN_WEB_UI_BYTES='215C3F8A4E6D974BA10C3E72D95846B3'
 WEBUI_EXPECT=('foo_js_panel .* QuickJS' 'host started, [0-9]+ methods' 'webui: bridge platform=macos html=platform-mac' 'webui: main menu items=[1-9]'
               'webui: waveform points=64' 'webui: pcm bytes=[0-9]+ frames=[0-9]+' 'webui: playing state=.*playing.* ticks=many position=moving'
               'webui: spectrum bands=16' 'webui: done ok=[0-9]+ failed=0')
@@ -219,12 +222,12 @@ mac_restore() {
   m "MAC_LOCAL_STATE='$MAC_LOCAL_STATE' '$MAC_REPO/scripts/mac-local.sh' --restore"
   if [ -n "$MAC_PREV_VERBOSE" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',$MAC_PREV_VERBOSE);\""
   else m "sqlite3 '$MAC_DB' \"delete from configInts where name='$VERBOSE';\""; fi
-  if [ "$SCENARIO" = mcp ]; then
+  if [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; then
     if [ -n "$MAC_PREV_MCP" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',$MAC_PREV_MCP);\""
     else m "sqlite3 '$MAC_DB' \"delete from configInts where name='$MCP_ENABLED';\""; fi
     if [ -n "$MAC_PREV_MCP_TOKEN" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MAC_PREV_MCP_TOKEN');\""
     else m "sqlite3 '$MAC_DB' \"delete from configStrings where name='$MCP_TOKEN';\""; fi
-    m "find '$MAC_PROFILE/foo_js_panel/backups' -name 'mcp.js.*.orig' -delete 2>/dev/null; rmdir '$MAC_PROFILE/foo_js_panel/backups' 2>/dev/null; true"
+    m "find '$MAC_PROFILE/foo_js_panel/backups' \\( -name 'mcp.js.*.orig' -o -name 'index.html.*.orig' \\) -delete 2>/dev/null; rmdir '$MAC_PROFILE/foo_js_panel/backups' 2>/dev/null; true"
   fi
   if [ -n "${MAC_SKINS_BEFORE:-}" ]; then
     local d
@@ -284,7 +287,7 @@ mac_smoke() {
   mac_quit
   m "MAC_LOCAL_STATE='$MAC_LOCAL_STATE' '$MAC_REPO/scripts/mac-local.sh' --panels-ui --skin '$MAC_REPO/tests/skins/$SKIN' --script '$script'"
   m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',1);\""
-  [ "$SCENARIO" = mcp ] && m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',1); insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');\""
+  { [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; } && m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',1); insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');\""
   if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ]; then
     MAC_PREV_MODULE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
     MAC_PREV_TEMPLATE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='$WEB_TEMPLATE'\"")"
@@ -352,6 +355,21 @@ mac_smoke() {
       "$REPO/scripts/mcp-check.sh" "$url" "$MCP_TEST_TOKEN" "$SHOTS/mac-mcp-panel.png" "$script" || fail "mcp-check failed"
     fi
     say "panel screenshot from MCP: $SHOTS/$PLATFORM-mcp-panel.png"
+    log="$(mac_log)"
+  fi
+  if [ "$SCENARIO" = webui ]; then
+    local port url index="$MAC_PROFILE/webview-ui/jsp-webui-test/index.html"
+    port="$(grep -aoE 'server listening on http://127[.]0[.]0[.]1:[0-9]+' <<<"$log" | tail -1 | sed 's/.*://')"
+    [ -n "$port" ] || fail "the MCP server didn't start"
+    url="http://127.0.0.1:$port/mcp"
+    say "mcp-check (Web UI tools) $url"
+    if [ "$PLATFORM" = mac-vm ]; then
+      m "MCP_CHECK_WEB=1 MCP_CHECK_VERBOSE=${MCP_CHECK_VERBOSE:-0} bash '$MAC_REPO/scripts/mcp-check.sh' '$url' '$MCP_TEST_TOKEN' '$MAC_LOCAL_STATE/web.png' '$index'" || fail "mcp-check failed"
+      m "cat '$MAC_LOCAL_STATE/web.png'" > "$SHOTS/mac-vm-webui-mcp.png"
+    else
+      MCP_CHECK_WEB=1 "$REPO/scripts/mcp-check.sh" "$url" "$MCP_TEST_TOKEN" "$SHOTS/mac-webui-mcp.png" "$index" || fail "mcp-check failed"
+    fi
+    say "page screenshot from MCP: $SHOTS/$PLATFORM-webui-mcp.png"
     log="$(mac_log)"
   fi
   if [ "$SCENARIO" = menus ]; then
@@ -490,8 +508,21 @@ VM="${WIN11_ARM:-$REPO/../foo_navidrome/scripts/win11-arm.sh}"
 VM_STAGE=""
 VM_PREV=""
 VM_DIRS=()
+VM_WEB_SAVED=""
+VM_KNOWN_SAVED=""
 win11_arm_restore() {
-  "$VM" cfg "insert or replace into configStrings(name,value) values('$ACTIVE_SKIN','$VM_PREV');
+  local web=""
+  if [ -n "$VM_WEB_SAVED" ]; then
+    if [ -n "$VM_PREV_MODULE" ]; then web="insert or replace into configBlobs(name,value) values('$WIN_UI_MODULE',X'$VM_PREV_MODULE');"
+    else web="delete from configBlobs where name='$WIN_UI_MODULE';"; fi
+    if [ -n "$VM_PREV_TEMPLATE" ]; then web+=" insert or replace into configStrings(name,value) values('$WEB_TEMPLATE','$VM_PREV_TEMPLATE');"
+    else web+=" delete from configStrings where name='$WEB_TEMPLATE';"; fi
+  fi
+  if [ -n "$VM_KNOWN_SAVED" ]; then
+    if [ -n "$VM_PREV_KNOWN" ]; then web+=" insert or replace into configBlobs(name,value) values('$WIN_UI_KNOWN',X'$VM_PREV_KNOWN');"
+    else web+=" delete from configBlobs where name='$WIN_UI_KNOWN';"; fi
+  fi
+  "$VM" cfg "$web insert or replace into configStrings(name,value) values('$ACTIVE_SKIN','$VM_PREV');
              delete from configStrings where name='$DEFAULT_SCRIPT'; delete from configInts where name='$VERBOSE';
              delete from configInts where name='$MCP_ENABLED'; delete from configStrings where name='$MCP_TOKEN';" >/dev/null 2>&1 || true
   [ -n "${VM_TUNNEL:-}" ] && kill "$VM_TUNNEL" 2>/dev/null
@@ -570,9 +601,35 @@ win11_arm_smoke() {
   sql="insert or replace into configStrings(name,value) values('$ACTIVE_SKIN','$SKIN');
        insert or replace into configStrings(name,value) values('$DEFAULT_SCRIPT','C:\\Users\\tester\\AppData\\Local\\Temp\\jsp-scripts\\$SCENARIO.js');
        insert or replace into configInts(name,value) values('$VERBOSE',1);"
-  [ "$SCENARIO" = mcp ] && sql+="
+  { [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; } && sql+="
        insert or replace into configInts(name,value) values('$MCP_ENABLED',1);
        insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');"
+  if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ]; then
+    local webui_dest='AppData/Roaming/foobar2000-v2/webview-ui' template_win='C:\Users\tester\AppData\Roaming\foobar2000-v2\webview-ui\jsp-webui-test'
+    [ "$arch" = x86 ] && webui_dest='C:/fb2k-x86/profile/webview-ui' && template_win='C:\fb2k-x86\profile\webview-ui\jsp-webui-test'
+    VM_PREV_MODULE="$("$vm" cfg "select hex(value) from configBlobs where name='$WIN_UI_MODULE'" 2>/dev/null | tail -1 | tr -d '\r')"
+    VM_PREV_TEMPLATE="$("$vm" cfg "select value from configStrings where name='$WEB_TEMPLATE'" 2>/dev/null | tail -1 | tr -d '\r')"
+    VM_WEB_SAVED=1
+    mkdir -p "$stage/jsp-webui-test"
+    cp "$REPO/tests/$SCENARIO/"* "$stage/jsp-webui-test/"
+    "$vm" ssh "mkdir \"$profile_win\\webview-ui\"" >/dev/null 2>&1 || true
+    say "push tests/$SCENARIO as the Web UI template"
+    "$vm" push "$stage/jsp-webui-test" "$webui_dest" >/dev/null
+    VM_DIRS+=("$profile_win\\webview-ui\\jsp-webui-test" "$profile_win\\webview-ui\\.jsp-webui-test.old" "$profile_win\\foo_js_panel\\web-data\\jsp-webui-test")
+    sql+="
+       insert or replace into configBlobs(name,value) values('$WIN_UI_MODULE',X'$WIN_WEB_UI_BYTES');
+       insert or replace into configStrings(name,value) values('$WEB_TEMPLATE','$template_win');"
+  fi
+  VM_PREV_KNOWN="$("$vm" cfg "select hex(value) from configBlobs where name='$WIN_UI_KNOWN'" 2>/dev/null | tail -1 | tr -d '\r')"
+  VM_KNOWN_SAVED=1
+  local known="$VM_PREV_KNOWN"
+  if [ "${known#*"$WIN_WEB_UI_BYTES"}" = "$known" ]; then
+    local count=0
+    [ -n "$known" ] && count=$(( 16#${known:6:2}${known:4:2}${known:2:2}${known:0:2} + 0 ))
+    known="$(printf '%02X%02X%02X%02X' $(( (count + 1) & 255 )) $(( (count + 1) >> 8 & 255 )) 0 0)$( { fold -w 32 <<<"${known:8}"; echo "$WIN_WEB_UI_BYTES"; } | grep . | LC_ALL=C sort | tr -d '\n')"
+  fi
+  sql+="
+       insert or replace into configBlobs(name,value) values('$WIN_UI_KNOWN',X'$known');"
   "$vm" cfg "$sql" >/dev/null 2>&1
   say "deploy $(basename "$dll") ($arch)"
   "$vm" deploy "$dll" >/dev/null
@@ -626,6 +683,29 @@ win11_arm_smoke() {
     kill "$VM_TUNNEL" 2>/dev/null; VM_TUNNEL=""
     "$vm" ssh "del /q \"$profile_win\\foo_js_panel\\backups\\mcp.js.*.orig\"" >/dev/null 2>&1 || true
     log="$(vm_log)"
+  elif [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ]; then
+    if [ "$SCENARIO" = webui ]; then
+      EXPECT=("${WEBUI_EXPECT[@]/platform=macos html=platform-mac/platform=windows html=platform-windows}")
+      wait_log 'webui: done' || fail "the test page never finished (a new UI module dialog waiting in the guest?)"
+      local port lport=41799 index='C:\Users\tester\AppData\Roaming\foobar2000-v2\webview-ui\jsp-webui-test\index.html'
+      [ "$arch" = x86 ] && index='C:\fb2k-x86\profile\webview-ui\jsp-webui-test\index.html'
+      port="$(grep -aoE 'server listening on http://127[.]0[.]0[.]1:[0-9]+' <<<"$log" | tail -1 | sed 's/.*://')"
+      [ -n "$port" ] || fail "the MCP server didn't start"
+      ssh -p "${WIN11_SSH_PORT:-2223}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ExitOnForwardFailure=yes -o LogLevel=ERROR \
+        -N -L "$lport:127.0.0.1:$port" tester@127.0.0.1 &
+      VM_TUNNEL=$!
+      sleep 3
+      say "mcp-check (Web UI tools) through the tunnel to the guest's port $port"
+      MCP_CHECK_WEB=1 "$REPO/scripts/mcp-check.sh" "http://127.0.0.1:$lport/mcp" "$MCP_TEST_TOKEN" "$SHOTS/win11-arm-$arch-webui-mcp.png" "$index" || fail "mcp-check failed"
+      kill "$VM_TUNNEL" 2>/dev/null; VM_TUNNEL=""
+      "$vm" ssh "del /q \"$profile_win\\foo_js_panel\\backups\\index.html.*.orig\"" >/dev/null 2>&1 || true
+      say "page screenshot from MCP: $SHOTS/win11-arm-$arch-webui-mcp.png"
+      log="$(vm_log)"
+    else
+      EXPECT=("${WEBUIGF_EXPECT[@]}")
+      wait_log 'webui-gf: rolled back' || fail "the test page never finished (a new UI module dialog waiting in the guest?)"
+    fi
+    "$vm" shot "$SHOTS/win11-arm-$arch-$SCENARIO.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-$SCENARIO.png"
   elif [ "$SCENARIO" = audio ]; then
     EXPECT=("${AUDIO_EXPECT[@]}")
     wait_log 'audio: level' || true

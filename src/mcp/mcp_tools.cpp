@@ -7,6 +7,7 @@
 #include "../core/log.h"
 #include "mcp/mcp.h"
 #include "mcp/mcp_files.h"
+#include "mcp_web.h"
 #include "../core/panel.h"
 #include "../core/sample_script.h"
 #include "../core/settings.h"
@@ -62,7 +63,12 @@ const char* const kInstructions =
     "panel's size, on_size() announces changes; settings live in window.GetProperty/SetProperty; include(path) loads "
     "other files. Callbacks are global functions (on_mouse_lbtn_up(x, y, mask), on_playback_new_track(handle), ...). "
     "A script error stops the panel and shows the message; one call may run 5 s at most. set_panel_script keeps a copy "
-    "of the file it first overwrites in <profile>/foo_js_panel/backups.";
+    "of the file it first overwrites in <profile>/foo_js_panel/backups.\n"
+    "Web UI: when foobar2000's user interface is the Web UI (a web template such as Gatefold, or a foo_ui_webview2 theme, "
+    "in <profile>/webview-ui/<name>/), list_web_windows gives its windows and the template folder. web_screenshot shows a "
+    "page, web_evaluate runs JS in it (document, window.fb2k or window.gf), web_console reads its console and errors, "
+    "web_call calls a Web UI method directly; get_api_reference topic 'web' lists them. The template's files are edited "
+    "with read_file / edit_file / write_file, which reload its windows.";
 
 std::string lower(std::string s) {
     for (char& c : s)
@@ -182,6 +188,7 @@ mcp::FilePolicy file_policy() {
     mcp::FilePolicy p;
     p.roots = [] {
         std::vector<std::string> roots{ profile_dir() };
+        if (const std::string web = mcp_web::template_dir(); !web.empty()) roots.push_back(web);
         for (Panel* panel : Panel::live())
             for (const std::string& f : panel->source_files()) {
                 const std::string dir = script_dir_of(f);
@@ -203,7 +210,8 @@ mcp::FilePolicy file_policy() {
             }
             ++id;
         }
-        return out.empty() ? std::string("no open panel uses this file\n") : out;
+        out += mcp_web::after_write(path);
+        return out.empty() ? std::string("no open panel or Web UI window uses this file\n") : out;
     };
     p.backupDir = profile_dir() + "foo_js_panel" + kPathSep + "backups";
     p.where = "the foobar2000 profile folder";
@@ -222,12 +230,13 @@ std::vector<mcp::Tool> tools() {
                       return text(out.dump());
                   } });
     t.push_back({ "get_api_reference",
-                  "JS Panel's API. topic 'guide': every object, callback and member with its arguments and behaviour (the README's reference). topic 'typings': a TypeScript declaration of every name the engine has. Without a topic, both.",
-                  schema({ { "topic", Json::object().set("type", "string").set("enum", Json::array().push("guide").push("typings")) } }),
+                  "JS Panel's API. topic 'guide': every object, callback and member with its arguments and behaviour (the README's reference). topic 'typings': a TypeScript declaration of every name the engine has. topic 'web': the Web UI (templates, window.fb2k / window.gf) and every method it answers. Without a topic, guide and typings.",
+                  schema({ { "topic", Json::object().set("type", "string").set("enum", Json::array().push("guide").push("typings").push("web")) } }),
                   [](const Json& args) {
                       const std::string& topic = args["topic"].as_string();
                       if (topic == "guide") return text(api_guide());
                       if (topic == "typings") return text(cached_typings());
+                      if (topic == "web") return text(mcp_web::reference());
                       return text(api_guide() + "\n\n" + cached_typings());
                   } });
     t.push_back({ "get_samples", "The built-in sample scripts. Without `name`, lists them; with a name (or file name) returns that sample's source.",
@@ -330,8 +339,11 @@ std::vector<mcp::Tool> tools() {
     t.push_back({ "get_diagnostics", "The Copy Diagnostics report: versions, OS, components, every panel's status, memory, slowest callbacks and missing API, and the recent log.",
                   schema({}), [](const Json&) { return text(collect_diagnostics()); } });
     for (mcp::Tool& tool : mcp::file_tools(file_policy())) t.push_back(std::move(tool));
-    return mcp::on_thread(std::move(t), [](std::function<void()> fn) { fb2k::inMainThread(std::move(fn)); }, g_quitting,
-                          [](const std::string& line) { log::info("mcp", line); });
+    for (mcp::Tool& tool : mcp_web::tools()) t.push_back(std::move(tool));
+    auto trace = [](const std::string& line) { log::info("mcp", line); };
+    t = mcp::on_thread(std::move(t), [](std::function<void()> fn) { fb2k::inMainThread(std::move(fn)); }, g_quitting, trace);
+    for (mcp::Tool& tool : mcp_web::async_tools(g_quitting, trace)) t.push_back(std::move(tool));
+    return t;
 }
 
 std::string token() {

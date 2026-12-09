@@ -3,6 +3,30 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.16.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.15.0...v1.16.0) (2026-12-09)
+
+### Highlights
+- The Web UI comes to Windows: Gatefold 1.x and 2.x and other foo_ui_webview2 themes run in JS Panel
+  on Windows x64, ARM64 and 32-bit foobar2000 (WebView2), with the same template installer as on
+  macOS.
+- AI assistants can work on web themes too: the MCP server sees, runs JS in and edits the Web UI's
+  template on both platforms.
+
+### Added
+- Web UI (JS Panel) user interface on Windows over the Microsoft Edge WebView2 Runtime, with both
+  `window.fb2k` and `window.gf`: artwork, PCM and spectrum, popup windows, file drops, dialogs, menus,
+  zoom, full screen and always on top. Gatefold 2.x gets its own frame: its bar moves the window (a
+  double click maximizes it) and its minimize, maximize and close buttons work.
+- Without the WebView2 Runtime the window says so and links to Microsoft's installer.
+- MCP server: tools for the Web UI, on Windows and macOS. `list_web_windows`, `web_screenshot`,
+  `web_evaluate` (JS in the page), `web_console`, `web_call` (a Web UI method) and `web_reload`;
+  `read_file` / `edit_file` / `write_file` reach the template's folder and reload its windows, and
+  `get_api_reference` topic `web` lists every Web UI method.
+
+### Changed
+- On Windows, the first start after updating shows foobar2000's *New user interface module(s) found*
+  once, because JS Panel now brings the Web UI: keep the interface it has selected (your current one).
+
 ## [1.15.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.14.0...v1.15.0) (2026-12-09)
 
 ### Highlights

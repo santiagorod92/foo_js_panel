@@ -106,6 +106,7 @@ public:
     virtual void set_background(const std::string&) {}
     virtual void titlebar_double_click() {}
     virtual void set_chrome_band(double) {}
+    virtual void capture(std::function<void(std::string png)> done) { done({}); }
 
     std::string id, url, profile = "legacy";
     bool main = false, panel = false, frameless = false;
@@ -123,6 +124,14 @@ void emit_to(const std::string& window, const std::string& event, const Json& pa
 std::string emit_script(const std::string& event, const Json& payload);
 
 std::string bridge_script(std::string_view platform, std::string_view transport, const Json& gfInfo = Json());
+std::string eval_script(long long id, const std::string& code, bool expression);
+
+struct ConsoleLine {
+    unsigned long long seq = 0;
+    std::string window, level, text;
+};
+void console_push(const std::string& window, const std::string& level, const std::string& text);
+std::vector<ConsoleLine> console_since(unsigned long long& seen);
 std::string mime_for(std::string_view path);
 bool resolve_page(const std::string& root, std::string_view urlPath, std::string& out);
 std::string percent_decode(std::string_view s);

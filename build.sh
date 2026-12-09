@@ -10,6 +10,7 @@ Cross-builds foo_js_panel.dll (Windows) on Linux or macOS with clang-cl + lld-li
                     fetched from reupen/foobar2000-sdk-unmodified when missing)
   XWIN=/path        xwin splat (default: see scripts/toolchain.sh)
   PANELS_UI_SRC=/path  foo_ui_panels' src/ (default: ../foo_ui_panels/src)
+  The WebView2 SDK is fetched by scripts/webview2-sdk.sh (pinned NuGet package) into SDK_ROOT.
 Prereqs: clang-cl, lld-link, cmake, ninja (macOS: brew install llvm lld cmake ninja xwin), and
   cargo install xwin && xwin --accept-license --arch x86,x86_64,aarch64 splat --output ~/.xwin
 USAGE
@@ -51,12 +52,14 @@ grep -rhoE '#include <[^>]+>' "$SDK_ROOT/pfc" "$SDK_ROOT/foobar2000/SDK" \
     done
 
 if [ "$WIN_ARCH" = arm64ec ]; then scripts/ucrt-arm64ec-lib.sh "$XWIN"; fi
+WEBVIEW2_DIR="$(scripts/webview2-sdk.sh)"
 
 cmake -S . -B "$BUILD_DIR" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=cmake/clang-cl-win64.cmake \
   -DCMAKE_BUILD_TYPE=Release \
   -DWIN_ARCH="$WIN_ARCH" \
   -DSDK_ROOT="$SDK_ROOT" \
-  -DPANELS_UI_SRC="$PANELS_UI_SRC"
+  -DPANELS_UI_SRC="$PANELS_UI_SRC" \
+  -DWEBVIEW2_DIR="$WEBVIEW2_DIR"
 ninja -C "$BUILD_DIR"
 echo "built: $BUILD_DIR/foo_js_panel.dll ($WIN_ARCH)"

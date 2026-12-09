@@ -30,8 +30,8 @@ New to foobar2000 scripting? The pieces, in plain words:
 - **[foo_navidrome](https://github.com/santiagorod92/foo_navidrome)** is optional: it brings the
   music of your own Navidrome (Subsonic) server, and scripts see it like local files.
 - **Web themes** such as [Gatefold](https://github.com/DEVIROYrus/gatefold-foobar2000) are web
-  pages (HTML and JavaScript) that replace the whole window. They were made for Windows-only hosts;
-  JS Panel's **Web UI** runs them on macOS too, with nothing else to install.
+  pages (HTML and JavaScript) that replace the whole window. JS Panel's **Web UI** runs them on
+  Windows and on macOS (where they had no host until now), with nothing else to install.
 
 Every piece is a `.fb2k-component` file: double-click it (or drag it onto foobar2000) and restart
 foobar2000. No Python, no command line.
@@ -42,7 +42,7 @@ foobar2000. No Python, no command line.
 | Add one scripted panel to foobar2000's Default UI | JS Panel | [Installation](#installation) |
 | Run a script written for JScript Panel 3 or WSH Panel Mod | JS Panel | [JScript Panel 3 scripts](#jscript-panel-3-scripts), [WSH Panel Mod scripts](#wsh-panel-mod-scripts) |
 | Have an AI assistant (Claude, Cursor, VS Code…) write and fix panel scripts | JS Panel | [AI assistants (MCP)](#ai-assistants-mcp) |
-| Run **Gatefold** or another foo_ui_webview2 web theme on macOS | JS Panel | [Web UI](#web-ui-gatefold-and-foo_ui_webview2-themes) |
+| Run **Gatefold** or another foo_ui_webview2 web theme, on Windows or macOS | JS Panel | [Web UI](#web-ui-gatefold-and-foo_ui_webview2-themes) |
 | Bring back **fooAvA** | Panels UI only | [Setting up fooAvA](https://github.com/santiagorod92/foo_ui_panels#setting-up-fooava) |
 
 ## Screenshots
@@ -193,13 +193,28 @@ has its own MCP server; connect both and the assistant can work on a whole theme
 | `get_api_reference` / `get_samples` / `check_script` | the API (this README's reference and the typings), the built-in samples, a syntax check |
 | `read_log` / `get_diagnostics` | `foo_js_panel.log` and the *Copy diagnostics* report |
 
+With the [Web UI](#web-ui-gatefold-and-foo_ui_webview2-themes) as foobar2000's interface (Gatefold or
+another web template), the assistant can work on the template too, on Windows and macOS:
+
+| Tool | What it does |
+|---|---|
+| `list_web_windows` | the Web UI's windows (the main one, popups such as Gatefold's mini player), the template's folder and whether it gets `window.fb2k` or `window.gf` |
+| `web_screenshot` | a window's page as a PNG |
+| `web_evaluate` | JavaScript in the page (`document`, `window.fb2k` / `window.gf`, the theme's own globals): an expression's value, awaited, or what statements `return`; errors with their stack |
+| `web_console` | the pages' `console` lines, uncaught errors and calls to methods the Web UI lacks |
+| `web_call` | a Web UI method called directly, as a page would (`playlist.getAll`, `gf/library.albums`…) |
+| `web_reload` | reload a window's page |
+
+`read_file`, `edit_file` and `write_file` work on the template's files (`webview-ui/<name>/`), and a
+change reloads its windows. `get_api_reference` with topic `web` lists every Web UI method.
+
 **Security.** Anything that can call the server can run code in foobar2000 (`evaluate`, and scripts
 can start programs), so it is off until you turn it on, accepts connections from this computer only,
 requires the token on every request and refuses requests from web pages (Host and Origin checks).
 *MCP server › New token* replaces the token, and clients with the old one are refused. Before
 `set_panel_script` first overwrites a script file, it keeps the original in
-`<profile>/foo_js_panel/backups/`. Files can only be read and written in the profile folder and in the
-folders of the open panels' scripts.
+`<profile>/foo_js_panel/backups/`. Files can only be read and written in the profile folder, in the
+folders of the open panels' scripts and in the Web UI's template folder.
 
 ## Web UI (Gatefold and foo_ui_webview2 themes)
 
@@ -208,10 +223,12 @@ page. It speaks both APIs web themes for foobar2000 are written against:
 [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2)'s `window.fb2k` and the
 `window.gf` of [Gatefold](https://github.com/DEVIROYrus/gatefold-foobar2000)'s own component, so
 Gatefold 2.x runs as well as 1.x and other foo_ui_webview2 templates. Those hosts are Windows only;
-the Web UI also runs on macOS.
+the Web UI runs on Windows (WebView2: x64, ARM64 and 32-bit foobar2000) and on macOS (WebKit), from
+the same JS Panel component.
 
-> **Status:** macOS (WebKit) works now. The Windows version (WebView2, x64, ARM64 and x86) comes
-> next; until then, use Gatefold's installer or foo_ui_webview2 on Windows.
+On Windows the page is drawn by the Microsoft Edge **WebView2 Runtime**, which Windows 11 and an
+up-to-date Windows 10 already have; without it the window says so and links to Microsoft's
+installer.
 
 | | |
 |:---:|:---:|
@@ -237,15 +254,18 @@ gets `window.fb2k`. Playback, playlists and autoplaylists, the queue, the librar
 folders), artwork, lyrics, tags and embedded covers, titleformat, the main and context menus, output
 devices, ReplayGain, DSP presets, advanced preferences, files and dialogs, HTTP, waveforms and decoded
 PCM, popup windows (Gatefold's mini player) and the window itself (zoom, full screen, always on top)
-are there. With Gatefold 2.x on macOS the window has no system title bar: Gatefold's own bar moves
-the window (a double click zooms it, as *System Settings* says), its Windows buttons are hidden and
+are there. With Gatefold 2.x the window has no system title bar: Gatefold's own bar moves the window
+and a double click on it maximizes it. On Windows its own minimize, maximize and close buttons work
+the window; on macOS (where a double click zooms, as *System Settings* says) they're hidden and
 macOS's traffic lights sit at its left, centred on its buttons. What only Gatefold's or foo_ui_webview2's Windows components do answers `UNSUPPORTED` /
 `NOT_SUPPORTED`, and the themes hide it: the equalizer and playback speed, the taskbar and tray,
 Mica, updating the component itself, importing Gatefold 1.x's data. Gatefold 2.x's own *Update* still
 works: it downloads the new release, checks it, and JS Panel puts it in place of the template
 (the previous version is kept for its *Roll back*). A theme can check `fb2k.platform` /
-`gf.info.platform` (`'macos'`); `<html>` gets the `platform-mac` class. The theme's own files
-(`storage.*` in Gatefold) live in `foo_js_panel/web-data/<template>/` in the profile. Safari's
+`gf.info.platform` (`'windows'` or `'macos'`); `<html>` gets the `platform-windows` or `platform-mac`
+class. The theme's own files
+(`storage.*` in Gatefold) live in `foo_js_panel/web-data/<template>/` in the profile. On Windows
+F12 (or *Inspect* in the page's context menu) opens the WebView2 developer tools, on macOS Safari's
 *Develop* menu inspects the page; its console messages, errors and calls to methods the Web UI lacks
 go to `foo_js_panel.log` (INFO with *Verbose logging*).
 
@@ -522,9 +542,9 @@ warning), which is what to paste in an issue when a script doesn't work.
    typings and completion for writing scripts, the Waveform seekbar and Lyrics samples, package
    `.zip` import and export, Spider Monkey Panel 1.6's dynamic main menu commands).
 8. **Web UI** (in progress: foo_ui_webview2's `window.fb2k` and Gatefold's `window.gf` as a user
-   interface on macOS, so Gatefold 1.x and 2.x run there, and a template installer; next: the Windows
-   version on WebView2 for x64, ARM64 and x86, and the Web UI as a panel inside Default UI, Columns UI
-   and Panels UI layouts).
+   interface on Windows (WebView2, x64, ARM64 and x86) and macOS, so Gatefold 1.x and 2.x run on both,
+   and a template installer; next: the Web UI as a panel inside Default UI, Columns UI and Panels UI
+   layouts).
 
 ## Reporting a problem
 
@@ -564,6 +584,7 @@ make mac-vm-features / make win11-arm-features ARCH=arm64ec   # SMP docs files, 
 make mac-vm-mcp / make win11-arm-mcp ARCH=arm64ec   # the MCP server: every tool through scripts/mcp-check.sh (curl), the panel's PNG in build/ui-test/
 make mac-vm-webui  # the Web UI with tests/webui as its template: the window.fb2k bridge in the macOS VM, with a screenshot
 make mac-vm-webui-gf  # the same with tests/webui-gf: window.gf calls, then a theme update and its rollback
+make win11-arm-webui ARCH=arm64ec / make win11-arm-webui-gf ARCH=arm64ec   # both in the Windows 11 ARM VM (WebView2; also x64, x86)
 make win11-arm-dragdrop ARCH=arm64ec  # a real mouse drag between two panels + the track clipboard in the VM
 make win11-arm-dragdrop-windowless ARCH=arm64ec  # the same drag onto a windowless panel (Panels UI's drop target)
 make mac-dragdrop  # the same in this Mac's foobar2000 (moves the pointer; needs Accessibility)
@@ -577,6 +598,9 @@ make mac-wsh / make win11-arm-wsh ARCH=arm64ec     # a WSH Panel Mod style scrip
 ## Credits
 
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs) (MIT), the JavaScript engine.
+- The [Microsoft Edge WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2)
+  (BSD-3-Clause, Copyright (C) Microsoft Corporation): its static loader is linked into the Windows
+  DLLs for the Web UI.
 - The API follows [Spider Monkey Panel](https://github.com/TheQwertiest/foo_spider_monkey_panel)
   by TheQwertiest, itself after WSH Panel Mod and JScript Panel. No code is taken from them.
 - Thanks to [Ottodix](https://github.com/Ottodix), author of the

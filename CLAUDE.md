@@ -582,7 +582,16 @@ anything repo-specific stays in the repo's own sections.
   a `.js` write is syntax-checked first and reloads the panels whose `source_files()` include it. A panel's console lines carry a running count (`console_since`), so the editor and the MCP
   don't take lines from each other. `make mac-vm-mcp` / `win11-arm-mcp` drive every tool with
   `scripts/mcp-check.sh` (curl; win11-arm through an ssh tunnel). The guest's `/bin/bash` is 3.2, which
-  mangles `\"` inside a nested `"$(…)"`: build JSON bodies in a variable first.
+  mangles `\"` inside a nested `"$(…)"` (and this Mac's bash brace-expands a JSON with commas there): build
+  JSON bodies in a variable first. The Web UI's tools are `src/mcp/mcp_web.cpp`: `list_web_windows`, `web_console`
+  (`console_push`/`console_since` in `bridge.cpp`, fed by `log_page`, 500 lines) and `web_reload` run like the
+  others; `web_evaluate`, `web_screenshot` and `web_call` answer later on the main thread, so they skip
+  `on_thread` and wait on the listener thread themselves (`waiting`, same 30 s). `web_evaluate` is
+  `eval_script` run in the page (host-injected, so a template's CSP doesn't block it) and answered through
+  `__fb2kInvoke('__mcp.result')`; the code is an expression when QuickJS compiles it inside
+  `async () => (…)`, else statements. `web_screenshot` is `WebWindow::capture` (WKWebView `takeSnapshot`,
+  WebView2 `CapturePreview`). The template folder is a file root and a write under it reloads the web windows.
+  The `webui` scenarios turn the server on and run `MCP_CHECK_WEB=1 mcp-check.sh` against `tests/webui`.
 - **Web UI (`window.fb2k` and `window.gf`):** a second engine next to QuickJS, a `user_interface` named "Web UI
   (JS Panel)" that runs a template from `<profile>/webview-ui/<name>/` (`cfg_var.2D6B9E14-…` picks one; else the first
   non-hidden folder with an `index.html`). Two protocols over one method registry: foo_ui_webview2's `window.fb2k`
@@ -598,8 +607,22 @@ anything repo-specific stays in the repo's own sections.
   `api_*.cpp` both protocols side by side over the same helpers (`JSP_WEB_API` registrars run on the first window;
   the always-registered callbacks return at once while nothing subscribed). Per platform only the webview, windows
   (`WebWindow`), dialogs, shell and popup menus: `mac_web.mm` (WKWebView, `webui://app/`, `postMessage` with reply
-  carrying JSON strings, only the main frame of our scheme reaches the bridge, `pageZoom`); Windows is stubs until
-  the WebView2 host lands. `<html>` gets `platform-mac`. PCM reaches the page as a `/__pcm/<task>` fetch: the
+  carrying JSON strings, only the main frame of our scheme reaches the bridge, `pageZoom`) and `win_web.cpp`
+  (WebView2: `webui` and `fb2k` registered as custom schemes and served from `WebResourceRequested` with a deferral
+  completed on the main thread, `chrome.webview.postMessage` both ways with an id per call, messages only from
+  `webui://app/`, the bridge only in the top frame). `<html>` gets `platform-mac` / `platform-windows`.
+  WebView2 runs document-created scripts before `<html>` exists, so the bridge marks the root once it appears.
+  WebView2 has its own `chrome.webview`, so the bridge reroutes its `sharedbufferreceived` listeners to the shim.
+  The WebView2 SDK isn't committed (its static loaders are 33 MB): `scripts/webview2-sdk.sh` fetches the pinned
+  NuGet package (SHA-256 checked) into `SDK_ROOT/webview2-<version>/` and build.sh passes it to CMake. The x64
+  `WebView2LoaderStatic.lib` is also linked into the ARM64EC DLL (there's no ARM64EC one; it works, tested), so no
+  `WebView2Loader.dll` ships. Its version is bumped by hand (Renovate doesn't track it: the SHA-256 changes too).
+  Gatefold's `app-region` CSS is read by the bridge on both platforms (WebView2's own non-client regions didn't
+  move a windowed host); a frameless window keeps its resize borders (`WM_NCCALCSIZE` drops only the caption).
+  A data folder per profile: `foo_js_panel/webview2/`. On Windows foobar2000 keeps the UI module as the GUID blob
+  `cfg_var.094A28DA-…` and the modules it has seen in `cfg_var.AD13B1D4-…` (count + GUIDs sorted by bytes); a
+  module missing from that list brings up the *New user interface module(s) found* dialog, so the VM scenarios
+  write both and put the old bytes back (every Windows scenario lists the Web UI as seen, since the DLL brings it). PCM reaches the page as a `/__pcm/<task>` fetch: the
   `sharedbufferreceived` shim for `fb2k`, `gf.onPcm` for `gf`. foobar2000 mac can't instantiate the main menu with
   a null root, so both menu APIs build it from the standard groups. *Install Web UI template…* reuses
   `packages.cpp`'s zip reader (`read_zip_folder` with `index.html` as the marker, `install_folder` keeps `.<name>.old`).
@@ -718,8 +741,8 @@ anything repo-specific stays in the repo's own sections.
 - `src/core/theme_patches.{h,cpp}` — Eole's and Georgia-ReBORN's in-memory patches, applied by `include()` and `JsEngine::load`.
 - `src/core/waveform.{h,cpp}` — `WaveformBuilder` (peaks/RMS per point), tested in `tests/test_waveform.cpp`.
 - `src/web/` — the Web UI: `bridge.{h,cpp}` (SDK-free, `tests/test_web_bridge.cpp`), `host.{h,cpp}` (fb2k glue +
-  platform hooks), `api_*.cpp` (foo_ui_webview2's methods); `src/platform/mac/mac_web.mm` hosts it, `tests/webui/`
-  is the test template (`make mac-vm-webui`).
+  platform hooks), `api_*.cpp` (foo_ui_webview2's methods); `src/platform/mac/mac_web.mm` and
+  `src/platform/win/win_web.cpp` host it, `tests/webui/` is the test template (`make mac-vm-webui`, `win11-arm-webui`).
 - `src/mcp/mcp_tools.{h,cpp}` — the MCP tools over `Panel`, settings and lifecycle; its `mcp/mcp.h` and
   `mcp/mcp_files.h` includes are foo_ui_panels' `src/mcp/` (the shared core, through `PANELS_UI_SRC`).
 - `src/core/ui_module.{h,cpp}` — the `jsp:ui` module source. `src/core/packages.{h,cpp}` — package zip read/install/zip,
@@ -778,8 +801,9 @@ anything repo-specific stays in the repo's own sections.
   The `layout` scenario writes those three and restores them, so per-panel `script=` is tested without the editor.
 - `make mac-vm-webui` / `mac-vm-webui-gf`: the Web UI as the UI module with `tests/webui` (`window.fb2k`) or
   `tests/webui-gf` (`window.gf`: gf calls, then `theme.activate` and `theme.rollback`) as its template;
-  ui.module and the template setting are put back. Gatefold itself is tested by hand from its release zip
-  (third-party code, never committed or bundled).
+  ui.module and the template setting are put back. `make win11-arm-webui` / `win11-arm-webui-gf ARCH=…` are the same
+  in the Windows 11 ARM VM. Gatefold itself is tested by hand from its release zip (third-party code, never committed
+  or bundled).
 - `make mac-vm-features` / `win11-arm-features ARCH=…`: `tests/scripts/features.js` (built, git-ignored, from the
   Waveform seekbar sample + `features-hook.js`): docs files from the real component folder, `jsp:ui`, a dynamic command
   run through `RunMainMenuCommand`, `GetWaveformAsync` on the first track, the typings menu command.

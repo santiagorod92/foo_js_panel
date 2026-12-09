@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -693,7 +694,34 @@ void stop() {
     audio_stop();
 }
 
+namespace {
+
+std::map<long long, std::function<void(Json)>> g_evals;
+long long g_evalSeq = 0;
+
+}
+
+void evaluate(WebWindow* w, const std::string& code, bool expression, std::function<void(Json)> done) {
+    while (g_evals.size() >= 64) g_evals.erase(g_evals.begin());
+    const long long id = ++g_evalSeq;
+    g_evals[id] = std::move(done);
+    w->run_script(eval_script(id, code, expression));
+}
+
+JSP_WEB_API(register_mcp) {
+    def("__mcp.result", [](const Call& c) {
+        const auto it = g_evals.find(c.integer("id"));
+        if (it != g_evals.end()) {
+            auto done = std::move(it->second);
+            g_evals.erase(it);
+            done(c.params());
+        }
+        return Json();
+    });
+}
+
 void log_page(const std::string& window, const std::string& level, const std::string& text) {
+    console_push(window, level, text);
     const std::string line = "[" + (window.empty() ? std::string("?") : window) + "] " + text;
     if (level == "error") log::warn("web", line);
     else log::info("web", line);

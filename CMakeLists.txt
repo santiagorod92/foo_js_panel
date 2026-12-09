@@ -142,11 +142,18 @@ if(WIN32)
   else()
     set(JSP_SHARED_LIB shared-x64.lib)
   endif()
+  if(WIN_ARCH STREQUAL "x86")
+    set(JSP_WEBVIEW2_ARCH x86)
+  else()
+    set(JSP_WEBVIEW2_ARCH x64)
+  endif()
   add_library(foo_js_panel SHARED ${COMP_SRC})
+  target_include_directories(foo_js_panel SYSTEM PRIVATE "${WEBVIEW2_DIR}/include" "${XWIN}/sdk/include/winrt")
   set_target_properties(foo_js_panel PROPERTIES PREFIX "" SUFFIX ".dll")
   target_link_libraries(foo_js_panel PRIVATE
     fb2ksdk pfc qjs miniz
     "${SDK}/foobar2000/shared/${JSP_SHARED_LIB}"
+    "${WEBVIEW2_DIR}/${JSP_WEBVIEW2_ARCH}/WebView2LoaderStatic.lib" version dwmapi
     user32 gdi32 shell32 ole32 oleaut32 uuid comctl32 comdlg32 advapi32 shlwapi winmm msimg32 gdiplus uxtheme urlmon)
 else()
   add_library(foo_js_panel MODULE ${COMP_SRC})

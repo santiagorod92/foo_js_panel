@@ -225,6 +225,47 @@ TEST("web bridge: the injected script names the platform and defines fb2k, its t
     CHECK(js.find("'__window.drag'") == std::string::npos);
 }
 
+TEST("web bridge: WebView2 gets the shared buffer events through its own chrome.webview, CSS drag and a late root") {
+    const std::string js = bridge_script("windows", "const T = {};\n");
+    CHECK(js.find("wv.addEventListener = (t, f, o) => t === 'sharedbufferreceived'") != std::string::npos);
+    CHECK(js.find("if (document.documentElement) mark();") != std::string::npos);
+    CHECK(js.find("observe(document, { childList: true })") != std::string::npos);
+    const std::string gf = bridge_script("windows", "const T = {};\n", Json::object().set("host", "JS Panel"));
+    const auto drag = gf.find("'__window.drag'"), macOnly = gf.find("if (host.platform === 'macos')");
+    CHECK(drag != std::string::npos);
+    CHECK(macOnly != std::string::npos);
+    CHECK(drag < macOnly);
+    CHECK(gf.find("'__window.chrome'") > macOnly);
+}
+
+TEST("web bridge: the MCP's evaluate wraps an expression or statements and answers through __mcp.result") {
+    const std::string e = eval_script(7, "document.title", true);
+    CHECK(e.find("(async () => (document.title\n))()") != std::string::npos);
+    CHECK(e.find("'__mcp.result', Object.assign({ id: 7 }") != std::string::npos);
+    CHECK(e.find("send({ error:") != std::string::npos);
+    const std::string s = eval_script(8, "const a = 2; return a * 3;", false);
+    CHECK(s.find("(async () => {\nconst a = 2; return a * 3;\n})()") != std::string::npos);
+    CHECK(bridge_script("windows", "const T = {};\n").find("'__fb2kInvoke'") != std::string::npos);
+}
+
+TEST("web bridge: the page console keeps the last 500 lines and hands out only the new ones") {
+    unsigned long long seen = 0;
+    console_since(seen);
+    console_push("main", "log", "one");
+    console_push("popup-1", "error", "two");
+    auto lines = console_since(seen);
+    CHECK_EQ(lines.size(), (std::size_t)2);
+    CHECK_EQ(lines[1].window, std::string("popup-1"));
+    CHECK_EQ(lines[1].level, std::string("error"));
+    CHECK(console_since(seen).empty());
+    for (int i = 0; i < 600; ++i) console_push("main", "log", std::to_string(i));
+    unsigned long long all = 0;
+    lines = console_since(all);
+    CHECK_EQ(lines.size(), (std::size_t)500);
+    CHECK_EQ(lines.back().text, std::string("599"));
+    CHECK_EQ(all, seen + 600);
+}
+
 TEST("web bridge: path variables expand case-insensitively, FNV-1a is stable") {
     CHECK_EQ(expand_path_vars("%Profile%/webview-ui", { { "%profile%", "/p" } }), std::string("/p/webview-ui"));
     CHECK_EQ(expand_path_vars("no vars", { { "%profile%", "/p" } }), std::string("no vars"));

@@ -289,6 +289,18 @@ public:
         place_traffic_lights();
     }
     bool supports_css_drag() override { return true; }
+    void capture(std::function<void(std::string)> done) override {
+        auto finish = std::make_shared<std::function<void(std::string)>>(std::move(done));
+        [view takeSnapshotWithConfiguration:[WKSnapshotConfiguration new]
+                          completionHandler:^(NSImage* image, NSError*) {
+                              std::string png;
+                              if (CGImageRef cg = [image CGImageForProposedRect:nil context:nil hints:nil]) {
+                                  NSData* data = [[[NSBitmapImageRep alloc] initWithCGImage:cg] representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+                                  png.assign(static_cast<const char*>(data.bytes), data.length);
+                              }
+                              (*finish)(std::move(png));
+                          }];
+    }
     double zoom() override { return view.pageZoom; }
     double set_zoom(double z) override {
         view.pageZoom = z;

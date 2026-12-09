@@ -4,6 +4,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <deque>
 #include <set>
 #include <thread>
 #include <unordered_map>
@@ -297,10 +298,17 @@ std::string bridge_script(std::string_view platform, std::string_view transport,
   };
   const sbl = new Set();
   if (!window.chrome) window.chrome = {};
-  if (!window.chrome.webview) window.chrome.webview = {
+  const wv = window.chrome.webview;
+  if (!wv) window.chrome.webview = {
     addEventListener(t, f) { if (t === 'sharedbufferreceived') sbl.add(f); }, removeEventListener(t, f) { sbl.delete(f); }, releaseBuffer() {},
     dispatchEvent(ev) { if (ev && ev.type === 'sharedbufferreceived') for (const f of [...sbl]) { try { f(ev); } catch (e) { console.error(e); } } return true; },
   };
+  else {
+    const add = wv.addEventListener.bind(wv), remove = wv.removeEventListener.bind(wv);
+    wv.addEventListener = (t, f, o) => t === 'sharedbufferreceived' ? void sbl.add(f) : add(t, f, o);
+    wv.removeEventListener = (t, f, o) => t === 'sharedbufferreceived' ? void sbl.delete(f) : remove(t, f, o);
+  }
+  Object.defineProperty(window, '__fb2kInvoke', { value: (method, params) => host.invoke(method, params) });
   Object.defineProperty(window, '__fb2kEmit', { value(event, data) {
     const set = listeners.get(event); if (!set) return;
     for (const fn of [...set]) { try { fn(data); } catch (e) { console.error('[fb2k]', event, e); } }
@@ -323,26 +331,26 @@ std::string bridge_script(std::string_view platform, std::string_view transport,
     onPcm(fn) { host.on('__gfpcm', ({ url, info: d }) => buffer(url).then((b) => { if (b) fn({ ...d, buffer: b, release() {} }); })); },
   };
   Object.defineProperty(window, 'gf', { value: Object.freeze(gf) });
+  const regions = () => {
+    const r = { drag: [], nodrag: [] };
+    for (const st of document.querySelectorAll('style')) {
+      const re = /([^{}]+)\{[^}]*app-region:\s*(no-drag|drag)/g;
+      let m;
+      while ((m = re.exec(st.textContent))) (m[2] === 'drag' ? r.drag : r.nodrag).push(m[1].trim());
+    }
+    return r;
+  };
+  addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !(e.target instanceof Element)) return;
+    const r = regions();
+    if (!r.drag.length || (r.nodrag.length && e.target.closest(r.nodrag.join(','))) || !e.target.closest(r.drag.join(','))) return;
+    e.preventDefault();
+    host.invoke('__window.drag', { double: e.detail === 2 });
+  }, true);
   if (host.platform === 'macos') {
     const css = document.createElement('style');
     css.textContent = 'html.platform-mac #caption { display: none !important; } html.platform-mac:not(.mac-fullscreen) body:not(.native-frame):not(.fullscreen) #titlebar { padding-left: 80px; }';
     document.documentElement.appendChild(css);
-    const regions = () => {
-      const r = { drag: [], nodrag: [] };
-      for (const st of document.querySelectorAll('style')) {
-        const re = /([^{}]+)\{[^}]*app-region:\s*(no-drag|drag)/g;
-        let m;
-        while ((m = re.exec(st.textContent))) (m[2] === 'drag' ? r.drag : r.nodrag).push(m[1].trim());
-      }
-      return r;
-    };
-    addEventListener('mousedown', (e) => {
-      if (e.button !== 0 || !(e.target instanceof Element)) return;
-      const r = regions();
-      if (!r.drag.length || (r.nodrag.length && e.target.closest(r.nodrag.join(','))) || !e.target.closest(r.drag.join(','))) return;
-      e.preventDefault();
-      host.invoke('__window.drag', { double: e.detail === 2 });
-    }, true);
     let band = -1;
     const report = () => {
       const r = regions();
@@ -363,9 +371,46 @@ std::string bridge_script(std::string_view platform, std::string_view transport,
   host.on('__sharedbuffer', ({ url, info }) => { buffer(url).then((ab) => { if (!ab) return; const ev = { additionalData: info, getBuffer: () => ab }; for (const f of sbl) { try { f(ev); } catch (e) { console.error(e); } } }); });
 )JS";
     }
-    js += R"JS(  document.documentElement.classList.add('platform-' + (host.platform === 'macos' ? 'mac' : host.platform));
+    js += R"JS(  const mark = () => document.documentElement.classList.add('platform-' + (host.platform === 'macos' ? 'mac' : host.platform));
+  if (document.documentElement) mark();
+  else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); mark(); } }).observe(document, { childList: true });
 })();)JS";
     return js;
+}
+
+std::string eval_script(long long id, const std::string& code, bool expression) {
+    const std::string body = expression ? "(async () => (" + code + "\n))()" : "(async () => {\n" + code + "\n})()";
+    return "(async () => { const send = (r) => window.__fb2kInvoke && window.__fb2kInvoke('__mcp.result', Object.assign({ id: " + std::to_string(id) +
+           " }, r));\n"
+           "const show = (v) => { if (v === undefined) return 'undefined'; if (typeof Element !== 'undefined' && v instanceof Element) return v.outerHTML.slice(0, 8000);"
+           " try { const s = JSON.stringify(v, null, 2); return s === undefined ? String(v) : s; } catch { return String(v); } };\n"
+           "try { const v = await " +
+           body + ";\nsend({ value: show(v) }); } catch (e) { const head = String(e), stack = e && e.stack ? String(e.stack) : ''; send({ error: stack.startsWith(head) ? stack : stack ? head + '\\n' + stack : head }); } })()";
+}
+
+namespace {
+
+std::deque<ConsoleLine>& console_lines() {
+    static std::deque<ConsoleLine> lines;
+    return lines;
+}
+unsigned long long g_consoleSeq = 0;
+constexpr std::size_t kConsoleLines = 500;
+
+}
+
+void console_push(const std::string& window, const std::string& level, const std::string& text) {
+    auto& lines = console_lines();
+    lines.push_back({ ++g_consoleSeq, window, level, text });
+    while (lines.size() > kConsoleLines) lines.pop_front();
+}
+
+std::vector<ConsoleLine> console_since(unsigned long long& seen) {
+    std::vector<ConsoleLine> out;
+    for (const auto& l : console_lines())
+        if (l.seq > seen) out.push_back(l);
+    seen = g_consoleSeq;
+    return out;
 }
 
 std::string mime_for(std::string_view path) {
