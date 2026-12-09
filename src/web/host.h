@@ -1,0 +1,103 @@
+#pragma once
+#include "fb2k.h"
+#include "core/js_engine.h"
+#include "web/bridge.h"
+
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace jsp::web {
+
+using Fields = std::optional<std::set<std::string>>;
+
+std::string native_path(const char* fb2kPath);
+std::string local_path(const std::string& path);
+std::string fb2k_path(const std::string& path, t_uint32* subsong = nullptr);
+std::string handle_id(const metadb_handle_ptr& h);
+metadb_handle_ptr handle_from(const std::string& pathOrHandle);
+std::string handle_ref(const Json& item);
+metadb_handle_list handles_from(const Json& items);
+Json track_json(const metadb_handle_ptr& h, const Fields& fields = std::nullopt);
+Json tracks_json(metadb_handle_list_cref items, const Fields& fields = std::nullopt);
+Fields fields_param(const Call& c);
+bool wants(const Fields& fields, const char* key);
+void add_locations(const Json& paths, std::function<void(metadb_handle_list_cref)> done);
+
+struct PlaylistRef {
+    t_size index;
+    std::string guid;
+};
+PlaylistRef resolve_playlist(const Call& c, bool activeWhenOmitted = true);
+std::string playlist_guid(t_size index);
+t_size find_playlist(const std::string& guid);
+std::string content_version(t_size playlist);
+void bump_content_version(t_size playlist);
+void check_version(const Call& c, t_size playlist);
+void check_unlocked(t_size playlist, t_uint32 op);
+
+std::string meta_first(const file_info& info, const char* name);
+std::vector<std::string> meta_all(const file_info& info, const char* name);
+std::string joined(const std::vector<std::string>& values, const char* sep = ", ");
+Json strings(const std::vector<std::string>& values);
+titleformat_object::ptr compile_tf(const std::string& pattern);
+std::string eval_tf(const metadb_handle_ptr& h, const titleformat_object::ptr& tf);
+std::string guid_string(const GUID& g);
+bool parse_guid(const std::string& s, GUID& out);
+double now_ms();
+std::string dir_of(const std::string& path);
+std::string file_name(const std::string& path);
+std::string join_path(const std::string& dir, const std::string& name);
+
+std::string profile_dir();
+std::string templates_dir();
+std::string template_root();
+void set_template(const std::string& dir);
+void choose_template();
+void import_template();
+std::string scale_image(const std::string& bytes, int maxSize, std::string& mime);
+bool template_wants_gf();
+Json gf_info(const std::string& window);
+std::string data_dir();
+Json gf_track(const metadb_handle_ptr& h);
+metadb_handle_ptr gf_handle(const Json& ref);
+metadb_handle_list gf_handles(const Json& refs);
+std::string gf_art_url(const metadb_handle_ptr& h, const std::string& type = "front");
+
+struct Response {
+    int status = 200;
+    std::string body, mime = "application/octet-stream", etag, cache = "no-cache";
+};
+void serve(const std::string& url, const std::string& ifNoneMatch, std::function<void(Response)> done);
+void put_pcm(const std::string& id, std::string bytes);
+std::string take_pcm(const std::string& id);
+
+void start();
+void stop();
+void log_page(const std::string& window, const std::string& level, const std::string& text);
+void emit_window_state(WebWindow* w);
+
+struct FileDialog {
+    enum class Kind { Open, Folder, Save } kind = Kind::Open;
+    std::string title, defaultPath, defaultName;
+    bool multiple = false;
+    std::vector<std::string> extensions;
+};
+
+WebWindow* open_popup(const Call& c, const std::string& id);
+void file_dialog(WebWindow* parent, const FileDialog& spec, std::function<void(std::vector<std::string>)> done);
+bool reveal_path(const std::string& path);
+bool open_url(const std::string& url);
+Json spawn_process(const std::string& executable, const std::vector<std::string>& args, const std::string& cwd, long long waitMs);
+int popup_menu(WebWindow* window, const Menu& menu);
+std::string platform_name();
+std::string bridge_transport();
+
+}
+
+#define JSP_WEB_API(name)                                         \
+    static void name();                                           \
+    static const ::jsp::web::Registrar name##_registrar(&name);   \
+    static void name()

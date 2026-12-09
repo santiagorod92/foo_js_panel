@@ -70,3 +70,36 @@ TEST("packages: install replaces the old copy, and a package zips back to the sa
     CHECK(!zip_package(fs_utf8(dir), zip, error));
     fs::remove_all(dir);
 }
+
+TEST("packages: a Web UI template zip is the shallowest folder holding index.html, unsafe paths refused") {
+    ZipFolder z = read_zip_folder(make_zip({ { "gatefold/index.html", "<html>" }, { "gatefold/js/app.js", "x" }, { "gatefold/upgrade/old/index.html", "old" } }), "index.html");
+    CHECK(z.error.empty());
+    CHECK_EQ(z.prefix, std::string("gatefold/"));
+    CHECK_EQ(z.files.size(), (size_t)3);
+    z = read_zip_folder(make_zip({ { "index.html", "<html>" }, { "css/a.css", "x" } }), "index.html");
+    CHECK(z.error.empty() && z.prefix.empty() && z.files.size() == 2);
+    CHECK(read_zip_folder(make_zip({ { "main.js", "x" } }), "index.html").error.find("no index.html") != std::string::npos);
+    CHECK(read_zip_folder(make_zip({ { "index.html", "x" }, { "../x.js", "y" } }), "index.html").error.find("unsafe") != std::string::npos);
+}
+
+TEST("packages: a template's name comes from its folder, else from the zip name without version or -theme") {
+    CHECK_EQ(template_name("/d/gatefold-theme-2.5.2.zip", "gatefold/"), std::string("gatefold"));
+    CHECK_EQ(template_name("/d/gatefold-theme-2.5.2.zip", ""), std::string("gatefold"));
+    CHECK_EQ(template_name("/d/My Skin v1.0.zip", ""), std::string("My-Skin"));
+    CHECK_EQ(template_name("/d/x.zip", "a/b/"), std::string("b"));
+    CHECK_EQ(template_name("/d/..zip", ""), std::string("template"));
+}
+
+TEST("packages: installing a template over an old one keeps the old copy aside") {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "jsp_template_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    std::string error;
+    CHECK(install_folder({ { "index.html", "v1" } }, fs_utf8(dir), "skin", error, true));
+    CHECK(install_folder({ { "index.html", "v2" }, { "js/a.js", "a" } }, fs_utf8(dir), "skin", error, true));
+    CHECK_EQ(read_file(fs_utf8(dir / "skin" / "index.html")), std::string("v2"));
+    CHECK_EQ(read_file(fs_utf8(dir / ".skin.old" / "index.html")), std::string("v1"));
+    CHECK(!install_folder({ { "index.html", "x" } }, fs_utf8(dir), "../up", error));
+    fs::remove_all(dir, ec);
+}

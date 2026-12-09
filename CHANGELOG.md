@@ -3,6 +3,26 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.15.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.14.0...v1.15.0) (2026-12-09)
+
+### Highlights
+- Web UI: foobar2000's whole window can be a web page, and Gatefold, until now Windows only, runs
+  on macOS, versions 1.x and 2.x. *View › JS Panel › Install Web UI template…* takes its zip, then
+  choose **Web UI (JS Panel)** in *Preferences › Display*. The Windows version comes next.
+
+### Added
+- Web UI (JS Panel) user interface on macOS (WebKit) with both web-theme APIs: foo_ui_webview2's
+  `window.fb2k` and Gatefold 2.x's `window.gf` (playback, playlists, queue, library, artwork, lyrics,
+  tags, menus, output, ReplayGain, DSP presets, files, dialogs, HTTP, spectrum, waveforms, PCM, popup
+  windows, zoom), tracks from foo_navidrome in its library, the page's console and errors in
+  `foo_js_panel.log`.
+- *View › JS Panel › Install Web UI template…* unpacks a theme's zip into `webview-ui/` and selects
+  it; *Web UI template…* picks among several.
+- Gatefold 2.x updates itself in the Web UI: its *Update* installs the new release over the template,
+  and *Roll back* puts the previous one back.
+- On macOS Gatefold 2.x has no system title bar: its own bar moves the window, its Windows buttons
+  are hidden and the traffic lights sit at its left; the green button keeps its sidebar.
+
 ## [1.14.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.13.0...v1.14.0) (2026-12-08)
 
 ### Highlights

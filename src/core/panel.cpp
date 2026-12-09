@@ -71,6 +71,7 @@ struct NavidromeLibrary {
     enum class State { Idle, Loading, Ready, Failed } state = State::Idle;
     metadb_handle_list tracks;
     std::unordered_set<const metadb_handle*> members;
+    std::vector<std::function<void(metadb_handle_list_cref)>> listeners;
 };
 
 NavidromeLibrary& navidrome_library() {
@@ -409,6 +410,10 @@ std::string new_script_path() {
 }
 
 }
+
+HttpResponse http_fetch(const HttpRequest& req, abort_callback& abort) { return run_http(req, abort); }
+
+MenuSourcePtr menu_tree_source(menu_tree_item::ptr root) { return std::make_shared<SdkMainMenu>(std::move(root)); }
 
 struct Panel::Callbacks : playlist_callback_impl_base, metadb_io_callback_dynamic_impl_base, ui_selection_callback_impl_base,
                           ui_config_callback_impl {
@@ -1176,7 +1181,7 @@ TrackPtr Panel::now_playing() {
     return playback_control::get()->get_now_playing(h) ? wrap(h) : nullptr;
 }
 
-void Panel::load_navidrome_library() {
+static void load_navidrome_library() {
     NavidromeLibrary& lib = navidrome_library();
     if (lib.state != NavidromeLibrary::State::Idle || !navidrome_in_library()) return;
     auto api = navidrome_api();
@@ -1206,21 +1211,30 @@ void Panel::load_navidrome_library() {
             for (size_t i = 0; i < lib.tracks.get_count(); ++i) lib.members.insert(lib.tracks[i].get_ptr());
             lib.state = NavidromeLibrary::State::Ready;
             log::info("navidrome", "Navidrome library: " + std::to_string(lib.tracks.get_count()) + " tracks");
-            for (Panel* p : live()) p->library_event(JsEngine::LibraryChange::Added, lib.tracks);
+            for (Panel* p : Panel::live()) p->library_event(JsEngine::LibraryChange::Added, lib.tracks);
+            for (const auto& fn : lib.listeners) fn(lib.tracks);
         });
     }).detach();
 }
 
+metadb_handle_list navidrome_library_items() {
+    load_navidrome_library();
+    const NavidromeLibrary& lib = navidrome_library();
+    return lib.state == NavidromeLibrary::State::Ready ? lib.tracks : metadb_handle_list();
+}
+
+bool in_navidrome_library(const metadb_handle_ptr& h) { return h.is_valid() && in_navidrome_library(h); }
+
+void on_navidrome_library(std::function<void(metadb_handle_list_cref)> fn) { navidrome_library().listeners.push_back(std::move(fn)); }
+
 Tracks Panel::library_items() {
     pfc::list_t<metadb_handle_ptr> all;
     library_manager::get()->get_all_items(all);
-    load_navidrome_library();
-    const NavidromeLibrary& lib = navidrome_library();
+    const metadb_handle_list remote = navidrome_library_items();
     Tracks out;
-    out.reserve(all.get_count() + lib.tracks.get_count());
+    out.reserve(all.get_count() + remote.get_count());
     for (size_t i = 0; i < all.get_count(); ++i) out.push_back(wrap(all[i]));
-    if (lib.state == NavidromeLibrary::State::Ready)
-        for (size_t i = 0; i < lib.tracks.get_count(); ++i) out.push_back(wrap(lib.tracks[i]));
+    for (size_t i = 0; i < remote.get_count(); ++i) out.push_back(wrap(remote[i]));
     return out;
 }
 
@@ -1935,7 +1949,7 @@ bool Panel::library_enabled() { return library_manager::get()->is_library_enable
 bool Panel::in_library(const TrackPtr& t) {
     auto h = handle_of(t);
     if (!h.is_valid()) return false;
-    return library_manager::get()->is_item_in_library(h) || navidrome_library().members.count(h.get_ptr()) > 0;
+    return library_manager::get()->is_item_in_library(h) || in_navidrome_library(h);
 }
 
 std::string Panel::library_relative_path(const TrackPtr& t) {
@@ -1943,7 +1957,7 @@ std::string Panel::library_relative_path(const TrackPtr& t) {
     pfc::string8 out;
     if (!h.is_valid()) return {};
     if (library_manager::get()->get_relative_path(h, out)) return windows_separators(out.c_str());
-    if (!navidrome_library().members.count(h.get_ptr())) return {};
+    if (!in_navidrome_library(h)) return {};
     const titleformat_object::ptr obj = compiled(
         "$replace($if2(%album artist%,?),\\,-)\\$replace($if2(%album%,?),\\,-)\\$replace([$num(%tracknumber%,2) - ]%title%,\\,-)");
     if (obj.is_valid()) h->format_title(nullptr, out, obj, nullptr);
@@ -1953,7 +1967,7 @@ std::string Panel::library_relative_path(const TrackPtr& t) {
 std::string Panel::path_sort_key(const TrackPtr& t) {
     auto h = handle_of(t);
     if (!h.is_valid()) return {};
-    if (!navidrome_library().members.count(h.get_ptr())) return h->get_path();
+    if (!in_navidrome_library(h)) return h->get_path();
     return "navidrome://" + library_relative_path(t);
 }
 

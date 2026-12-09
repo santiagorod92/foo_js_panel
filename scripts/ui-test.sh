@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 usage() {
   cat <<'USAGE'
-Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay|features|mcp)
+Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay|features|mcp|webui|webui-gf)
        scripts/ui-test.sh win11-arm catrox
        scripts/ui-test.sh win11-arm menus|images|wheel|editor
 Runs tests/scripts/smoke.js in a real foobar2000, hosted by Panels UI through the
@@ -46,6 +46,12 @@ mcp turns on the MCP server (View > JS Panel > MCP server) with a test token, ru
 tests/scripts/mcp.js and drives the server with scripts/mcp-check.sh (win11-arm: through an ssh
 tunnel to the guest's port): every tool on the first panel, the PNG from screenshot_panel lands in
 build/ui-test/. The server's setting and token are put back afterwards.
+webui (mac, mac-vm) makes the Web UI the user interface with tests/webui as its template (a page
+that calls the window.fb2k bridge like a foo_ui_webview2 theme: playlists, titleformat, menus,
+artwork, a waveform, PCM through the emulated shared buffer, playback with its events, the
+spectrum), asserts its log lines, takes a screenshot, then puts the UI module back.
+webui-gf does the same with tests/webui-gf, a Gatefold 2.x style template that gets window.gf: a round of
+gf calls, then the theme updating itself (storage.write of a new version, theme.activate, theme.rollback).
 wsh runs tests/scripts/wsh.js, a WSH Panel Mod style script (@feature header, GetColorDUI,
 GetSysColor, VBArrays, Enumerator, a timer object with on_timer, a style text render, the
 lowercase MeasureString fields), asserts that reading a name JS Panel lacks is logged, and takes a
@@ -79,7 +85,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="$1"
 SCENARIO="${2:-smoke}"
-case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
+case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|mac:webui|mac-vm:webui|mac:webui-gf|mac-vm:webui-gf|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
 SHOTS="$REPO/build/ui-test"
 mkdir -p "$SHOTS"
 if [ "$SCENARIO" = textdisplay ]; then
@@ -158,6 +164,15 @@ MENUS_EXPECT=('foo_js_panel .* QuickJS' 'menus: showing' 'menus: picked 0' 'inpu
               'menus: focus true' 'menus: char a' 'menus: key_up 65' 'picker: showing' 'picker: colour=ff123456' 'properties: showing')
 DEFAULT_UI_MODULE='6EBCE8DE-A55C-4E09-9EFE-A8B6A66D69FD'
 CUSTOM_LAYOUT_ID='93759692-3FF5-4301-8E1A-237D98BCB38F'
+WEB_UI_MODULE='8A3F5C21-6D4E-4B97-A10C-3E72D95846B3'
+WEB_TEMPLATE='cfg_var.2D6B9E14-7C30-4A85-9F42-0B81E65DA327'
+WEBUI_EXPECT=('foo_js_panel .* QuickJS' 'host started, [0-9]+ methods' 'webui: bridge platform=macos html=platform-mac' 'webui: main menu items=[1-9]'
+              'webui: waveform points=64' 'webui: pcm bytes=[0-9]+ frames=[0-9]+' 'webui: playing state=.*playing.* ticks=many position=moving'
+              'webui: spectrum bands=16' 'webui: done ok=[0-9]+ failed=0')
+WEBUIGF_EXPECT=('foo_js_panel .* QuickJS' 'webui-gf: page v1 step=start fb2k=undefined host=JS Panel version=[0-9.]+ dataDir=%profile%'
+                'webui-gf: calls playlists=[1-9][0-9]* state=[a-z]+ albums=[0-9]+ tf=1 menu=[1-9][0-9]* zoom=1 storage=hello entries=1'
+                'webui-gf: calls done ok=[0-9]+ failed=0' 'updated by the page to 9[.]9[.]9' 'webui-gf: updated page=v2'
+                'rolled back by the page' 'webui-gf: rolled back page=v1')
 AUDIO_EXPECT=('foo_js_panel .* QuickJS' 'audio: play' 'audio: level -([0-9]|[1-8][0-9])[.][0-9] lufs -?[0-9]+[.][0-9] corr -?[0-9][.][0-9]{2}')
 MAC_PROFILE="$HOME/Library/foobar2000-v2"
 MAC_VM="${MAC_VM:-$REPO/../foo_navidrome/scripts/terminal-mac.sh}"
@@ -187,6 +202,13 @@ mac_launch() {
 mac_crashes() { m 'ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c "^foobar2000" || true'; }
 mac_restore() {
   mac_quit
+  if [ -n "${MAC_WEB_SAVED:-}" ]; then
+    m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$MAC_PREV_MODULE');\""
+    if [ -n "$MAC_PREV_TEMPLATE" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('$WEB_TEMPLATE','$MAC_PREV_TEMPLATE');\""
+    else m "sqlite3 '$MAC_DB' \"delete from configStrings where name='$WEB_TEMPLATE';\""; fi
+    m "rm -rf '$MAC_PROFILE/webview-ui/jsp-webui-test' '$MAC_PROFILE/webview-ui/.jsp-webui-test.old' '$MAC_PROFILE/foo_js_panel/web-data/jsp-webui-test'; rmdir '$MAC_PROFILE/webview-ui' '$MAC_PROFILE/foo_js_panel/web-data' 2>/dev/null; true"
+    say "restored the UI module and the Web UI template"
+  fi
   if [ -n "${MAC_LAYOUT_SAVED:-}" ]; then
     m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$MAC_PREV_MODULE');\""
     if [ -n "$MAC_PREV_LAYOUT_ID" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('Mac.UI.layoutID','$MAC_PREV_LAYOUT_ID');\""
@@ -250,6 +272,7 @@ mac_smoke() {
   fi
   local script="$MAC_REPO/tests/scripts/$SCENARIO.js"
   [ "$SCENARIO" = editor ] && script="$MAC_REPO/tests/scripts/editor-open.js"
+  { [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ]; } && script="$MAC_REPO/tests/scripts/smoke.js"
   if [ "$SCENARIO" = catrox ]; then
     script="$MAC_LOCAL_STATE/catrox.js"
     m "sed \"s|CATROX_FCL|\$HOME/jsp-test/catrox/layout/theme.fcl|\" '$MAC_REPO/tests/scripts/catrox.js' > '$script'"
@@ -262,6 +285,13 @@ mac_smoke() {
   m "MAC_LOCAL_STATE='$MAC_LOCAL_STATE' '$MAC_REPO/scripts/mac-local.sh' --panels-ui --skin '$MAC_REPO/tests/skins/$SKIN' --script '$script'"
   m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',1);\""
   [ "$SCENARIO" = mcp ] && m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',1); insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');\""
+  if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ]; then
+    MAC_PREV_MODULE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
+    MAC_PREV_TEMPLATE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='$WEB_TEMPLATE'\"")"
+    MAC_WEB_SAVED=1
+    m "mkdir -p '$MAC_PROFILE/webview-ui/jsp-webui-test' && cp '$MAC_REPO/tests/$SCENARIO/'* '$MAC_PROFILE/webview-ui/jsp-webui-test/'"
+    m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$WEB_UI_MODULE'); insert or replace into configStrings(name,value) values('$WEB_TEMPLATE','$MAC_PROFILE/webview-ui/jsp-webui-test');\""
+  fi
   if [ "$SCENARIO" = layout ]; then
     MAC_PREV_MODULE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
     MAC_PREV_LAYOUT_ID="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='Mac.UI.layoutID'\"")"
@@ -292,6 +322,8 @@ mac_smoke() {
   [ "$SCENARIO" = textdisplay ] && ready='textdisplay: scrolled' && EXPECT=("${TEXTDISPLAY_EXPECT[@]}")
   [ "$SCENARIO" = features ] && ready='features: typings' && EXPECT=("${FEATURES_EXPECT[@]}")
   [ "$SCENARIO" = mcp ] && ready='mcp: ready' && EXPECT=("${MCP_EXPECT[@]}")
+  [ "$SCENARIO" = webui ] && ready='webui: done' && EXPECT=("${WEBUI_EXPECT[@]}")
+  [ "$SCENARIO" = webui-gf ] && ready='webui-gf: rolled back' && EXPECT=("${WEBUIGF_EXPECT[@]}")
   [ "$SCENARIO" = layout ] && ready='layout: default' && EXPECT=('foo_js_panel .* QuickJS' 'layout: A [0-9]+' 'layout: B [0-9]+' 'layout: default [0-9]+')
   for _ in $(seq 1 60); do
     log="$(mac_log)"

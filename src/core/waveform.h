@@ -6,7 +6,7 @@
 namespace jsp {
 
 struct Waveform {
-    std::vector<float> peaks, rms;
+    std::vector<float> peaks, rms, extremes;
 };
 
 class WaveformBuilder {
@@ -17,7 +17,7 @@ public:
 
 private:
     struct Block {
-        float peak = 0;
+        float peak = 0, extreme = 0;
         double sumSquares = 0;
         std::uint64_t samples = 0;
     };

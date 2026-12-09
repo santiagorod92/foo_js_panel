@@ -1,5 +1,5 @@
 .PHONY: help build build-arm64ec build-x86 build-all deploy launch run kill clean check-portable test win-test \
-	mac-build mac-local mac-smoke mac-demo mac-restore render theme-check themes-check jsp3-check mac-shot mac-click ui-smoke win11-arm win11-arm-deploy win11-arm-test win11-arm-smoke win11-arm-menus win11-arm-images win11-arm-wheel win11-arm-audio mac-vm-audio win11-arm-dragdrop win11-arm-dragdrop-windowless mac-dragdrop win11-arm-jsp3 mac-jsp3 win11-arm-wsh mac-wsh mac-vm-wsh win11-arm-reload mac-reload win11-arm-editor mac-import win11-arm-import mac-vm mac-vm-smoke mac-vm-jsp3 mac-vm-reload mac-vm-menus mac-vm-layout mac-vm-editor mac-windowless mac-vm-windowless mac-vm-catrox win11-arm-catrox win11-arm-windowless mac-vm-textdisplay win11-arm-textdisplay mac-vm-features win11-arm-features mac-mcp mac-vm-mcp win11-arm-mcp
+	mac-build mac-local mac-smoke mac-demo mac-restore render theme-check themes-check jsp3-check mac-shot mac-click ui-smoke win11-arm win11-arm-deploy win11-arm-test win11-arm-smoke win11-arm-menus win11-arm-images win11-arm-wheel win11-arm-audio mac-vm-audio win11-arm-dragdrop win11-arm-dragdrop-windowless mac-dragdrop win11-arm-jsp3 mac-jsp3 win11-arm-wsh mac-wsh mac-vm-wsh win11-arm-reload mac-reload win11-arm-editor mac-import win11-arm-import mac-vm mac-vm-smoke mac-vm-jsp3 mac-vm-reload mac-vm-menus mac-vm-layout mac-vm-webui mac-vm-webui-gf mac-vm-editor mac-windowless mac-vm-windowless mac-vm-catrox win11-arm-catrox win11-arm-windowless mac-vm-textdisplay win11-arm-textdisplay mac-vm-features win11-arm-features mac-mcp mac-vm-mcp win11-arm-mcp
 
 help:
 	@echo "foo_js_panel — make targets"
@@ -13,7 +13,7 @@ help:
 	@echo "  launch          kill + relaunch the Wine foobar2000 without rebuilding"
 	@echo "  kill            kill any running foobar2000.exe (Wine)"
 	@echo "  clean           remove build/, build-arm64ec/, build-x86/ and build-mac/"
-	@echo "  check-portable  compile src/core for a non-Windows host (no Windows headers)"
+	@echo "  check-portable  compile src/core, src/mcp and src/web for a non-Windows host (no Windows headers)"
 	@echo "  test            build + run the host-side unit tests (tests/, ASan/UBSan; Linux and macOS)"
 	@echo "  win-test        the same unit tests built for Windows with clang-cl, run under wine (Linux)"
 	@echo "  mac-build       build the macOS bundle (build-mac/foo_js_panel.component, universal)"
@@ -35,6 +35,8 @@ help:
 	@echo "  mac-vm-reload     the same: a script edited on disk reloads by itself"
 	@echo "  mac-vm-menus      the same: a popup menu, an InputBox, the colour picker and the properties editor, with screenshots"
 	@echo "  mac-vm-layout     the same: a Default UI layout with a script= per JS Panel and one on the default script"
+	@echo "  mac-vm-webui      the same: the Web UI user interface with tests/webui as its template (the window.fb2k bridge)"
+	@echo "  mac-vm-webui-gf   the same with tests/webui-gf (window.gf, Gatefold 2.x): gf calls, then theme.activate and theme.rollback"
 	@echo "  mac-vm-editor     the same: a script opens its own editor (window.EditScript), with a screenshot"
 	@echo "  mac-windowless / mac-vm-windowless / win11-arm-windowless   a windowless JS Panel drawn by Panels UI, clicked and typed into"
 	@echo "  mac-vm-catrox / win11-arm-catrox   import CaTRoX (make themes-check THEMES=catrox first) through Panels UI in a VM"
@@ -85,7 +87,7 @@ PANELS_UI_SRC ?= $(shell ./scripts/toolchain.sh | sed -n 's/^PANELS_UI_SRC=//p')
 CXX_HOST ?= clang++
 CC_HOST ?= clang
 check-portable:
-	@set -e; for f in src/core/*.cpp src/mcp/*.cpp; do \
+	@set -e; for f in src/core/*.cpp src/mcp/*.cpp src/web/*.cpp; do \
 	  $(CXX_HOST) -std=c++20 -fsyntax-only -DNDEBUG -isystem $(SDK_ROOT) -isystem $(SDK_ROOT)/foobar2000 \
 	    -Isrc -I$(PANELS_UI_SRC) -Ithird_party/quickjs -Ithird_party/miniz $$f; \
 	done; echo "portable: ok"
@@ -194,6 +196,14 @@ mac-vm-reload: mac-build
 mac-vm-menus: mac-build
 	$(MAKE) -C $(PUI_ROOT) mac-build
 	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm menus
+
+mac-vm-webui: mac-build
+	$(MAKE) -C $(PUI_ROOT) mac-build
+	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm webui
+
+mac-vm-webui-gf: mac-build
+	$(MAKE) -C $(PUI_ROOT) mac-build
+	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm webui-gf
 
 mac-vm-layout: mac-build
 	$(MAKE) -C $(PUI_ROOT) mac-build

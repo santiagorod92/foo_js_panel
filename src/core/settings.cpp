@@ -7,6 +7,7 @@
 #include "../mcp/mcp_tools.h"
 #include "panel.h"
 #include "platform.h"
+#include "../web/host.h"
 
 namespace jsp {
 
@@ -25,6 +26,8 @@ constexpr GUID kScaleDpiGuid = { 0x5C2E9B71, 0x0A4D, 0x4F36, { 0x8E, 0x13, 0xB7,
 constexpr GUID kScaleDpiCmdGuid = { 0xA3F07D52, 0x6E19, 0x4B8C, { 0x95, 0x2D, 0x41, 0xC8, 0x7B, 0xE6, 0x10, 0x9F } };
 constexpr GUID kTypingsCmdGuid = { 0x8B41D2E7, 0x3F06, 0x4C9A, { 0xB7, 0x5E, 0x12, 0xA8, 0x6D, 0xF3, 0x09, 0x4C } };
 constexpr GUID kMcpGroupGuid = { 0x47A2C9E5, 0x1B86, 0x4D3F, { 0x8E, 0x07, 0x92, 0x6C, 0xF1, 0x3A, 0x58, 0xB4 } };
+constexpr GUID kWebTemplateCmdGuid = { 0x5F81C3A6, 0x2E47, 0x4D19, { 0x9B, 0x6A, 0x83, 0x0D, 0xF4, 0x27, 0xC5, 0x1E } };
+constexpr GUID kWebImportCmdGuid = { 0x1C94E7B2, 0x8A35, 0x4F60, { 0xA7, 0x2D, 0x5E, 0x19, 0xB3, 0x06, 0xC8, 0x4F } };
 constexpr GUID kDefaultScriptGuid = { 0x4876F6EE, 0xF0D3, 0x47D7, { 0xBF, 0xA4, 0x58, 0xD6, 0x77, 0xFC, 0x9A, 0xDF } };
 
 cfg_bool cfg_verbose(kVerboseGuid, false);
@@ -206,28 +209,34 @@ void write_typings() {
 
 class JsPanelMenu : public mainmenu_commands {
 public:
-    enum { kVerbose, kNavidromeLibrary, kHotReload, kScaleDpi, kCopyDiagnostics, kTypings, kCount };
+    enum { kVerbose, kNavidromeLibrary, kHotReload, kScaleDpi, kCopyDiagnostics, kTypings, kWebTemplate, kWebImport, kCount };
     t_uint32 get_command_count() override { return kCount; }
     GUID get_command(t_uint32 i) override {
         return i == kVerbose ? kVerboseCmdGuid : i == kNavidromeLibrary ? kNavidromeLibraryCmdGuid : i == kHotReload ? kHotReloadCmdGuid
-             : i == kScaleDpi ? kScaleDpiCmdGuid : i == kTypings ? kTypingsCmdGuid : kCopyDiagCmdGuid;
+             : i == kScaleDpi ? kScaleDpiCmdGuid : i == kTypings ? kTypingsCmdGuid : i == kWebTemplate ? kWebTemplateCmdGuid : i == kWebImport ? kWebImportCmdGuid : kCopyDiagCmdGuid;
     }
     void get_name(t_uint32 i, pfc::string_base& out) override {
         out = i == kVerbose ? "Verbose logging" : i == kNavidromeLibrary ? "Navidrome tracks in the library"
             : i == kHotReload ? "Reload scripts when their files change"
-            : i == kScaleDpi ? "Scale scripts with the display DPI" : i == kTypings ? "Write API typings for code editors" : "Copy diagnostics";
+            : i == kScaleDpi ? "Scale scripts with the display DPI" : i == kTypings ? "Write API typings for code editors"
+            : i == kWebTemplate ? "Web UI template..." : i == kWebImport ? "Install Web UI template..." : "Copy diagnostics";
     }
     bool get_description(t_uint32 i, pfc::string_base& out) override {
         out = i == kVerbose ? "Write INFO lines to foo_js_panel.log in the profile folder."
             : i == kNavidromeLibrary ? "Scripts see foo_navidrome's tracks in fb.GetLibraryItems(), next to the Media Library (applies on restart)."
             : i == kHotReload ? "A panel reloads when its script or a file it includes is saved, from any editor."
             : i == kScaleDpi ? "window.DPI and the AppliedDPI registry value report the display's DPI instead of 96, so scripts that scale by them (JScript Panel 3) size their fonts for the display."
+            : i == kWebTemplate ? "Choose the folder the Web UI user interface loads (a foo_ui_webview2 template such as Gatefold, with an index.html)."
+            : i == kWebImport ? "Install a Web UI template from its .zip (such as Gatefold's gatefold-theme zip) into webview-ui in the profile and make it the one the Web UI loads."
             : i == kTypings ? "Write jsp.d.ts (every object, class and jsp:ui) and a jsconfig.json to foo_js_panel/typings in the profile, for autocompletion in VS Code and other editors."
                               : "Copy a redacted report (versions, panels, recent log) to paste into a bug report.";
         return true;
     }
     GUID get_parent() override { return kMenuGroupGuid; }
     bool get_display(t_uint32 i, pfc::string_base& text, t_uint32& flags) override {
+#ifdef _WIN32
+        if (i == kWebTemplate || i == kWebImport) return false;
+#endif
         get_name(i, text);
         flags = (i == kVerbose && verbose_logging()) || (i == kNavidromeLibrary && navidrome_in_library()) || (i == kHotReload && hot_reload()) ||
                         (i == kScaleDpi && scale_dpi())
@@ -254,6 +263,14 @@ public:
         }
         if (i == kTypings) {
             write_typings();
+            return;
+        }
+        if (i == kWebTemplate) {
+            web::choose_template();
+            return;
+        }
+        if (i == kWebImport) {
+            web::import_template();
             return;
         }
         const bool ok = ui::copy_to_clipboard(collect_diagnostics());

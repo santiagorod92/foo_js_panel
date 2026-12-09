@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>gf test</title>
+<body style="font: 13px system-ui; background: #15171c; color: #dde; margin: 24px">
+<h1 style="font-size: 18px">window.gf test</h1>
+<div id="log" style="white-space: pre-wrap; font: 12px ui-monospace, monospace"></div>
+<script type="module">
+const PAGE = 'v1';
+const out = document.getElementById('log');
+const say = (t) => { console.log('webui-gf: ' + t); out.append(t + '\n'); };
+let good = 0, bad = 0;
+async function call(m, p, expect) {
+  try { const r = await gf.call(m, p || {}); good++; return r; }
+  catch (e) { if (expect && e.code === expect) { good++; return null; } bad++; say(`${m} failed ${e.code} ${e.message}`); return null; }
+}
+const step = localStorage.getItem('gfTestStep') || '';
+say(`page ${PAGE} step=${step || 'start'} fb2k=${typeof window.fb2k} host=${gf.info.host} version=${gf.info.version} dataDir=${gf.info.dataDir}`);
+if (!step) {
+  const lists = await call('playlist.list');
+  const st = await call('playback.getState');
+  const albums = await call('library.albums', { limit: 5 });
+  const pl = lists && lists.playlists.find((p) => p.isActive);
+  const tracks = pl ? await call('playlist.getTracks', { playlist: pl.guid, start: 0, count: 3 }) : null;
+  const first = tracks && tracks.tracks[0];
+  const rows = first ? await call('titleformat.evalBatch', { tracks: [{ path: first.path, subsong: first.subsong }], fields: { t: '%title%' } }) : null;
+  const menu = await call('menu.main');
+  const win = await call('window.getState');
+  await call('storage.write', { path: 'probe/a.txt', content: 'hello' });
+  const back = await call('storage.read', { path: 'probe/a.txt' });
+  const list = await call('storage.list', { path: 'probe' });
+  await call('eq.get', {}, 'UNSUPPORTED');
+  say(`calls playlists=${lists ? lists.playlists.length : -1} state=${st && st.state} albums=${albums ? albums.albums.length : -1} tf=${rows ? rows.rows.length : 0} menu=${menu ? menu.items.length : 0} zoom=${win && win.zoom} storage=${back && back.content} entries=${list ? list.entries.length : -1}`);
+  say(`calls done ok=${good} failed=${bad}`);
+  const self = await (await fetch('index.html')).text();
+  await call('storage.write', { path: 'themes/9.9.9.new/index.html', content: self.replace("const PAGE = 'v1';", "const PAGE = 'v2';") });
+  await call('storage.write', { path: 'themes/9.9.9.new/gatefold.json', content: await (await fetch('gatefold.json')).text() });
+  localStorage.setItem('gfTestStep', 'activated');
+  say('activating 9.9.9');
+  await call('theme.activate', { folder: 'themes/9.9.9.new', version: '9.9.9', sha256: { 'index.html': 'x', 'gatefold.json': 'x' } });
+} else if (step === 'activated') {
+  say(`updated page=${PAGE}`);
+  localStorage.setItem('gfTestStep', 'rolledback');
+  await call('theme.rollback');
+} else {
+  localStorage.removeItem('gfTestStep');
+  await call('storage.remove', { path: 'probe', recursive: true });
+  say(`rolled back page=${PAGE}`);
+}
+</script>

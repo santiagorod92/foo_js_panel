@@ -19,7 +19,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/toolchain.sh
 MODE="${1:-host}"
-SRC=(tests/*.cpp src/core/js_engine.cpp src/core/image_ops.cpp src/core/audio_meters.cpp src/core/waveform.cpp src/core/ui_module.cpp src/core/packages.cpp src/core/editor_console.cpp src/core/sample_script.cpp src/core/theme_patches.cpp src/core/js_highlight.cpp src/core/log.cpp src/core/diagnostics.cpp)
+SRC=(tests/*.cpp src/core/js_engine.cpp src/core/image_ops.cpp src/core/audio_meters.cpp src/core/waveform.cpp src/core/ui_module.cpp src/core/packages.cpp src/core/editor_console.cpp src/core/sample_script.cpp src/core/theme_patches.cpp src/core/js_highlight.cpp src/core/log.cpp src/core/diagnostics.cpp src/web/bridge.cpp "$PANELS_UI_SRC/mcp/json.cpp")
 QJS=(third_party/quickjs/dtoa.c third_party/quickjs/libregexp.c third_party/quickjs/libunicode.c third_party/quickjs/quickjs.c third_party/miniz/miniz.c)
 INC=(-I"$PWD/src" -I"$PANELS_UI_SRC" -I"$PWD/third_party/quickjs" -I"$PWD/third_party/miniz")
 [ -f "$PANELS_UI_SRC/gfx/canvas.h" ] || { echo "no $PANELS_UI_SRC/gfx/canvas.h (clone foo_ui_panels next to this repo, or set PANELS_UI_SRC)" >&2; exit 1; }
@@ -29,7 +29,7 @@ win_build() {
   [ -f "$XWIN/crt/include/vcruntime.h" ] || { echo "xwin splat not found at $XWIN (see build.sh --help)" >&2; exit 1; }
   local out=build/tests-win tp=()
   mkdir -p "$out"
-  for f in "${SRC[@]}"; do tp+=("/Tp$PWD/$f"); done
+  for f in "${SRC[@]}"; do case "$f" in /*) tp+=("/Tp$f") ;; *) tp+=("/Tp$PWD/$f") ;; esac; done
   for f in "${QJS[@]}"; do tp+=("/Tc$PWD/$f"); done
   echo "==> unit tests: clang-cl (Windows x64)" >&2
   clang-cl --target=x86_64-pc-windows-msvc -fuse-ld=lld-link /std:c++20 /EHsc /MT /GR /O1 /W3 /utf-8 \

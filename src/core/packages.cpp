@@ -51,60 +51,68 @@ std::string package_json_field(const std::string& json, const std::string& key) 
     return {};
 }
 
-PackageZip read_package_zip(const std::string& zip) {
-    PackageZip pkg;
+ZipFolder read_zip_folder(const std::string& zip, const std::string& marker) {
+    ZipFolder out;
     mz_zip_archive z{};
     if (!mz_zip_reader_init_mem(&z, zip.data(), zip.size(), 0)) {
-        pkg.error = "not a zip file";
-        return pkg;
+        out.error = "not a zip file";
+        return out;
     }
     const mz_uint count = mz_zip_reader_get_num_files(&z);
-    std::string prefix;
+    const std::string tail = "/" + marker;
     bool found = false;
     for (mz_uint i = 0; i < count && i < kMaxEntries; ++i) {
         char name[1024];
         mz_zip_reader_get_filename(&z, i, name, sizeof name);
         std::string n = name;
         std::replace(n.begin(), n.end(), '\\', '/');
-        if (n == "package.json" || (n.size() > 13 && n.compare(n.size() - 13, 13, "/package.json") == 0)) {
-            const std::string dir = n.substr(0, n.size() - 12);
-            if (!found || dir.size() < prefix.size()) prefix = dir;
+        if (n == marker || (n.size() > tail.size() && n.compare(n.size() - tail.size(), tail.size(), tail) == 0)) {
+            const std::string dir = n.substr(0, n.size() - marker.size());
+            if (!found || dir.size() < out.prefix.size()) out.prefix = dir;
             found = true;
         }
     }
-    if (!found) pkg.error = "the zip has no package.json";
-    else if (count > kMaxEntries) pkg.error = "the zip has too many files";
+    if (!found) out.error = "the zip has no " + marker;
+    else if (count > kMaxEntries) out.error = "the zip has too many files";
     unsigned long long total = 0;
-    for (mz_uint i = 0; pkg.error.empty() && i < count; ++i) {
+    for (mz_uint i = 0; out.error.empty() && i < count; ++i) {
         mz_zip_archive_file_stat st{};
         if (!mz_zip_reader_file_stat(&z, i, &st) || st.m_is_directory) continue;
         std::string n = st.m_filename;
         std::replace(n.begin(), n.end(), '\\', '/');
-        if (n.compare(0, prefix.size(), prefix) != 0) continue;
-        const std::string rel = n.substr(prefix.size());
+        if (n.compare(0, out.prefix.size(), out.prefix) != 0) continue;
+        const std::string rel = n.substr(out.prefix.size());
         if (!safe_relative(rel)) {
-            pkg.error = "unsafe path in the zip: " + n;
+            out.error = "unsafe path in the zip: " + n;
             break;
         }
         total += st.m_uncomp_size;
         if (total > kMaxBytes) {
-            pkg.error = "the package is too large";
+            out.error = "the zip is too large";
             break;
         }
         size_t size = 0;
         void* data = mz_zip_reader_extract_to_heap(&z, i, &size, 0);
         if (!data) {
-            pkg.error = "can't unpack " + n;
+            out.error = "can't unpack " + n;
             break;
         }
-        pkg.files.emplace_back(rel, std::string(static_cast<const char*>(data), size));
+        out.files.emplace_back(rel, std::string(static_cast<const char*>(data), size));
         mz_free(data);
     }
     mz_zip_reader_end(&z);
-    if (!pkg.error.empty()) {
-        pkg.files.clear();
+    if (!out.error.empty()) out.files.clear();
+    return out;
+}
+
+PackageZip read_package_zip(const std::string& zip) {
+    PackageZip pkg;
+    ZipFolder folder = read_zip_folder(zip, "package.json");
+    if (!folder.error.empty()) {
+        pkg.error = folder.error == "the zip is too large" ? "the package is too large" : folder.error;
         return pkg;
     }
+    pkg.files = std::move(folder.files);
     for (const auto& [rel, data] : pkg.files)
         if (rel == "package.json") {
             pkg.id = package_json_field(data, "id");
@@ -117,17 +125,19 @@ PackageZip read_package_zip(const std::string& zip) {
     return pkg;
 }
 
-bool install_package(const PackageZip& pkg, const std::string& packagesDir, std::string& error) {
+bool install_folder(const std::vector<std::pair<std::string, std::string>>& files, const std::string& parentDir, const std::string& name,
+                    std::string& error, bool keepOld) {
     namespace fs = std::filesystem;
-    if (!valid_package_id(pkg.id) || pkg.files.empty()) {
+    if (!valid_package_id(name) || files.empty()) {
         error = "nothing to install";
         return false;
     }
     std::error_code ec;
-    const fs::path root = fs_path(packagesDir), target = root / fs_path(pkg.id), temp = root / fs_path("." + pkg.id + ".partial");
+    const fs::path root = fs_path(parentDir), target = root / fs_path(name), temp = root / fs_path("." + name + ".partial"),
+                   old = root / fs_path("." + name + ".old");
     fs::remove_all(temp, ec);
     fs::create_directories(temp, ec);
-    for (const auto& [rel, data] : pkg.files) {
+    for (const auto& [rel, data] : files) {
         const fs::path file = (temp / fs_path(rel)).lexically_normal();
         fs::create_directories(file.parent_path(), ec);
         if (!write_file(fs_utf8(file), data)) {
@@ -136,14 +146,51 @@ bool install_package(const PackageZip& pkg, const std::string& packagesDir, std:
             return false;
         }
     }
-    fs::remove_all(target, ec);
+    if (keepOld && fs::exists(fs::symlink_status(target, ec))) {
+        fs::remove_all(old, ec);
+        fs::rename(target, old, ec);
+    } else {
+        fs::remove_all(target, ec);
+    }
     fs::rename(temp, target, ec);
     if (ec) {
-        error = "can't move the package into " + fs_utf8(target) + ": " + ec.message();
+        error = "can't move the files into " + fs_utf8(target) + ": " + ec.message();
         fs::remove_all(temp, ec);
         return false;
     }
     return true;
+}
+
+bool install_package(const PackageZip& pkg, const std::string& packagesDir, std::string& error) {
+    if (!valid_package_id(pkg.id)) {
+        error = "nothing to install";
+        return false;
+    }
+    return install_folder(pkg.files, packagesDir, pkg.id, error);
+}
+
+std::string template_name(const std::string& zipPath, const std::string& prefix) {
+    std::string name = prefix;
+    while (!name.empty() && name.back() == '/') name.pop_back();
+    if (name.find('/') != std::string::npos) name = name.substr(name.rfind('/') + 1);
+    if (name.empty()) {
+        name = fs_utf8(fs_path(zipPath).stem());
+        for (;;) {
+            const size_t dash = name.find_last_of("-_ ");
+            if (dash == std::string::npos || dash == 0) break;
+            std::string last = name.substr(dash + 1);
+            if (!last.empty() && (last[0] == 'v' || last[0] == 'V')) last.erase(0, 1);
+            const bool version = !last.empty() && std::all_of(last.begin(), last.end(), [](unsigned char c) { return std::isdigit(c) || c == '.'; });
+            std::string lowered = last;
+            for (char& c : lowered) c = (char)std::tolower((unsigned char)c);
+            if (!version && lowered != "theme" && lowered != "template" && lowered != "webview") break;
+            name.resize(dash);
+        }
+    }
+    std::string out;
+    for (unsigned char c : name) out += std::isalnum(c) || c == '-' || c == '_' || c == '.' ? (char)c : '-';
+    while (!out.empty() && (out.front() == '.' || out.front() == '-')) out.erase(0, 1);
+    return valid_package_id(out) ? out : std::string("template");
 }
 
 bool zip_package(const std::string& packageDir, std::string& zip, std::string& error) {

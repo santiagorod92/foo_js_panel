@@ -1,0 +1,765 @@
+#import <Cocoa/Cocoa.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <WebKit/WebKit.h>
+#include "../../fb2k.h"
+#include "../../core/log.h"
+#include "../../web/host.h"
+
+#include <memory>
+#include <vector>
+
+namespace jsp {
+int mac_popup_menu(NSView* view, NSPoint at, const Menu& menu);
+}
+
+using namespace jsp::web;
+using WebRect = jsp::web::Rect;
+
+namespace {
+
+NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
+std::string u8(NSString* s) { return [s isKindOfClass:NSString.class] && s.UTF8String ? s.UTF8String : ""; }
+
+constexpr GUID kWebUiGuid = { 0x8A3F5C21, 0x6D4E, 0x4B97, { 0xA1, 0x0C, 0x3E, 0x72, 0xD9, 0x58, 0x46, 0xB3 } };
+constexpr CGFloat kTitlebarHeight = 46;
+NSString* const kScheme = @"webui";
+
+class MacWebWindow;
+std::vector<std::unique_ptr<MacWebWindow>>& live() {
+    static std::vector<std::unique_ptr<MacWebWindow>> w;
+    return w;
+}
+
+}
+
+@interface JspWebView : WKWebView
+@property (nonatomic, copy) NSArray<NSValue*>* dragRegions;
+@property (nonatomic, copy) NSArray<NSValue*>* noDragRegions;
+@property (nonatomic, strong) NSEvent* lastMouseDown;
+@property (nonatomic, copy) NSArray<NSString*>* dropPaths;
+@property (nonatomic, copy) NSString* dropSession;
+@property (nonatomic, copy) NSString* dropSource;
+@end
+
+@interface JspWebWindowDelegate : NSObject <NSWindowDelegate>
+@property (nonatomic, assign) MacWebWindow* owner;
+@end
+
+@interface JspWebNSWindow : NSWindow
+@end
+
+@interface JspWebController : NSObject <WKScriptMessageHandlerWithReply, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate>
+@end
+
+@interface JspWebScheme : NSObject <WKURLSchemeHandler>
+@property (nonatomic, strong) NSHashTable* live;
+@end
+
+namespace {
+
+JspWebController* g_controller;
+JspWebScheme* g_scheme;
+
+double scale_of(NSWindow* w) {
+    NSScreen* s = w.screen ?: NSScreen.mainScreen;
+    return s.backingScaleFactor > 0 ? s.backingScaleFactor : 1;
+}
+
+CGFloat primary_top() { return NSMaxY(NSScreen.screens.firstObject.frame); }
+
+WebRect to_pixels(NSWindow* w, NSRect f) {
+    const double k = scale_of(w);
+    return { std::round(f.origin.x * k), std::round((primary_top() - NSMaxY(f)) * k), std::round(f.size.width * k), std::round(f.size.height * k) };
+}
+
+NSRect from_pixels(NSWindow* w, const WebRect& px) {
+    const double k = scale_of(w);
+    NSRect r = NSMakeRect(px.x / k, 0, px.w / k, px.h / k);
+    r.origin.y = primary_top() - px.y / k - r.size.height;
+    return r;
+}
+
+bool fullscreen(NSWindow* w) { return (w.styleMask & NSWindowStyleMaskFullScreen) != 0; }
+
+NSArray<NSValue*>* ns_rects(const std::vector<WebRect>& list) {
+    NSMutableArray* out = [NSMutableArray new];
+    for (const WebRect& r : list) [out addObject:[NSValue valueWithRect:NSMakeRect(r.x, r.y, r.w, r.h)]];
+    return out;
+}
+
+NSURL* page_url(const std::string& page) {
+    std::string p = page.empty() ? "index.html" : page;
+    while (!p.empty() && (p[0] == '/' || p[0] == '.')) p.erase(0, 1);
+    return [NSURL URLWithString:ns("webui://app/" + p)];
+}
+
+void ensure_globals() {
+    if (g_controller) return;
+    g_controller = [JspWebController new];
+    g_scheme = [JspWebScheme new];
+}
+
+JspWebView* make_view(NSRect frame, const std::string& wid) {
+    ensure_globals();
+    WKWebViewConfiguration* c = [WKWebViewConfiguration new];
+    [c setURLSchemeHandler:g_scheme forURLScheme:kScheme];
+    [c setURLSchemeHandler:g_scheme forURLScheme:@"fb2k"];
+    WKUserContentController* ucc = [WKUserContentController new];
+    [ucc addScriptMessageHandlerWithReply:g_controller contentWorld:WKContentWorld.pageWorld name:@"fb2k"];
+    [ucc addScriptMessageHandler:g_controller contentWorld:WKContentWorld.pageWorld name:@"fb2kSub"];
+    [ucc addScriptMessageHandler:g_controller contentWorld:WKContentWorld.pageWorld name:@"fb2kLog"];
+    NSString* js = ns(bridge_script(platform_name(), bridge_transport(), template_wants_gf() ? gf_info(wid) : Json()));
+    [ucc addUserScript:[[WKUserScript alloc] initWithSource:js injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+    c.userContentController = ucc;
+    c.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+    c.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+    [c.preferences setValue:@YES forKey:@"developerExtrasEnabled"];
+    if (@available(macOS 12.3, *)) c.preferences.elementFullscreenEnabled = YES;
+    JspWebView* v = [[JspWebView alloc] initWithFrame:frame configuration:c];
+    v.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    v.navigationDelegate = g_controller;
+    v.UIDelegate = g_controller;
+    v.allowsBackForwardNavigationGestures = NO;
+    v.allowsMagnification = NO;
+    [v setValue:@NO forKey:@"drawsBackground"];
+    if (@available(macOS 13.3, *)) v.inspectable = YES;
+    return v;
+}
+
+class MacWebWindow final : public WebWindow {
+public:
+    NSWindow* window = nil;
+    JspWebView* view = nil;
+    JspWebWindowDelegate* delegate = nil;
+    NSValue* savedFrame = nil;
+    double band = kTitlebarHeight;
+    bool pageFullscreen = false, enteredForPage = false;
+
+    MacWebWindow(std::string wid, NSWindow* w, NSURL* url) {
+        id = std::move(wid);
+        window = w;
+        view = make_view([w.contentView bounds], id);
+        [w.contentView addSubview:view];
+        delegate = [JspWebWindowDelegate new];
+        delegate.owner = this;
+        w.delegate = delegate;
+        [view loadRequest:[NSURLRequest requestWithURL:url]];
+    }
+
+    void teardown() {
+        [view.configuration.userContentController removeAllScriptMessageHandlers];
+        [view stopLoading];
+        window.delegate = nil;
+        delegate.owner = nullptr;
+    }
+
+    void run_script(const std::string& js) override { [view evaluateJavaScript:ns(js) completionHandler:nil]; }
+
+    WindowState state() override {
+        WindowState s;
+        const bool native = fullscreen(window);
+        s.fullscreen = native && pageFullscreen;
+        s.minimized = window.isMiniaturized;
+        s.maximized = !s.fullscreen && !s.minimized && (native || window.isZoomed);
+        s.focused = window.isKeyWindow;
+        s.topmost = window.level > NSNormalWindowLevel;
+        s.bounds = to_pixels(window, window.frame);
+        return s;
+    }
+
+    void set_bounds(const WebRect& px) override { [window setFrame:from_pixels(window, px) display:YES animate:NO]; }
+
+    WebRect set_min_size(double w, double h) override {
+        const double k = scale_of(window);
+        const NSSize s = NSMakeSize(std::floor(w / k), std::floor(h / k));
+        window.contentMinSize = s;
+        NSRect cr = [window contentRectForFrameRect:window.frame];
+        if (cr.size.width < s.width || cr.size.height < s.height) {
+            cr.size.width = std::max(cr.size.width, s.width);
+            cr.size.height = std::max(cr.size.height, s.height);
+            [window setFrame:[window frameRectForContentRect:cr] display:YES];
+        }
+        return { 0, 0, s.width * k, s.height * k };
+    }
+
+    void set_frameless(bool on) override {
+        frameless = on;
+        if (fullscreen(window)) return;
+        if (on) {
+            window.styleMask |= NSWindowStyleMaskFullSizeContentView;
+            window.titlebarAppearsTransparent = YES;
+            window.titleVisibility = NSWindowTitleHidden;
+        } else {
+            window.styleMask &= ~NSWindowStyleMaskFullSizeContentView;
+            window.titlebarAppearsTransparent = NO;
+            window.titleVisibility = NSWindowTitleVisible;
+        }
+        view.frame = [window.contentView bounds];
+        place_traffic_lights();
+        dispatch_async(dispatch_get_main_queue(), ^{ if (find_window(id) == this) place_traffic_lights(); });
+    }
+
+    void place_traffic_lights() {
+        NSButton* close = [window standardWindowButton:NSWindowCloseButton];
+        NSView* container = close.superview.superview;
+        if (!close || !container || fullscreen(window) || !frameless) return;
+        const CGFloat height = band > 0 ? band : kTitlebarHeight;
+        NSRect cf = container.frame;
+        cf.size.height = height;
+        cf.origin.y = NSHeight(window.frame) - height;
+        container.frame = cf;
+        CGFloat x = 14;
+        for (NSWindowButton kind : { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton }) {
+            NSButton* b = [window standardWindowButton:kind];
+            [b setFrameOrigin:NSMakePoint(x, std::round((height - NSHeight(b.frame)) / 2))];
+            x += 20;
+        }
+    }
+
+    void minimize() override { [window miniaturize:nil]; }
+
+    void maximize() override {
+        if (fullscreen(window)) [window toggleFullScreen:nil];
+        else if (!window.isZoomed) [window zoom:nil];
+    }
+
+    void restore() override {
+        if (window.isMiniaturized) [window deminiaturize:nil];
+        else if (fullscreen(window)) [window toggleFullScreen:nil];
+        else if (window.isZoomed) [window zoom:nil];
+    }
+
+    void close() override {
+        [window performClose:nil];
+        if (window.isVisible) [window close];
+    }
+
+    void focus() override {
+        [NSApp activateIgnoringOtherApps:YES];
+        if (window.isMiniaturized) [window deminiaturize:nil];
+        [window makeKeyAndOrderFront:nil];
+    }
+
+    void set_title(const std::string& t) override { window.title = ns(t); }
+    std::string title() override { return u8(window.title); }
+
+    void start_drag() override {
+        NSEvent* e = view.lastMouseDown;
+        if (e && (NSEvent.pressedMouseButtons & 1)) [window performWindowDragWithEvent:e];
+    }
+
+    void set_fullscreen(bool on) override {
+        pageFullscreen = on;
+        if (window.styleMask & NSWindowStyleMaskTitled) {
+            if (on && !fullscreen(window)) {
+                enteredForPage = true;
+                [window toggleFullScreen:nil];
+            } else if (!on && fullscreen(window) && enteredForPage) {
+                [window toggleFullScreen:nil];
+            } else {
+                emit_window_state(this);
+            }
+            return;
+        }
+        if (fullscreen(window) == on) return;
+        if (on) {
+            savedFrame = [NSValue valueWithRect:window.frame];
+            [window setFrame:(window.screen ?: NSScreen.mainScreen).frame display:YES];
+        } else if (savedFrame) {
+            [window setFrame:savedFrame.rectValue display:YES];
+        }
+    }
+
+    void set_always_on_top(bool on) override { window.level = on ? NSFloatingWindowLevel : NSNormalWindowLevel; }
+
+    void set_drag_regions(std::vector<WebRect> regions, bool exclude) override {
+        if (exclude) view.noDragRegions = ns_rects(regions);
+        else view.dragRegions = ns_rects(regions);
+    }
+
+    void reload() override { [view loadRequest:[NSURLRequest requestWithURL:page_url(main ? "index.html" : url)]]; }
+
+    void titlebar_double_click() override {
+        NSString* action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+        if ([action isEqualToString:@"Minimize"]) [window miniaturize:nil];
+        else if (![action isEqualToString:@"None"]) [window zoom:nil];
+    }
+    void set_chrome_band(double cssHeight) override {
+        band = cssHeight > 0 ? cssHeight * view.pageZoom : kTitlebarHeight;
+        place_traffic_lights();
+    }
+    bool supports_css_drag() override { return true; }
+    double zoom() override { return view.pageZoom; }
+    double set_zoom(double z) override {
+        view.pageZoom = z;
+        return view.pageZoom;
+    }
+    double scale() override { return scale_of(window); }
+    void set_background(const std::string& color) override {
+        unsigned rgb = 0;
+        if (color.size() == 7 && color[0] == '#' && std::sscanf(color.c_str() + 1, "%06x", &rgb) == 1)
+            window.backgroundColor = [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
+    }
+
+    Json drop() override {
+        if (!view.dropSession.length) return Json::object().set("sessionId", "").set("paths", Json::array()).set("resolvedPaths", Json::array());
+        Json paths = Json::array(), resolved = Json::array();
+        for (NSString* p in view.dropPaths) {
+            paths.push(u8(p));
+            NSURL* u = [NSURL fileURLWithPath:p];
+            NSNumber* alias = nil;
+            [u getResourceValue:&alias forKey:NSURLIsAliasFileKey error:nil];
+            NSURL* r = alias.boolValue ? [NSURL URLByResolvingAliasFileAtURL:u options:NSURLBookmarkResolutionWithoutUI error:nil] : nil;
+            resolved.push(r.path ? Json(u8(r.path)) : Json());
+        }
+        return Json::object().set("sessionId", u8(view.dropSession)).set("paths", paths).set("resolvedPaths", resolved).set("source", u8(view.dropSource ?: @"external"));
+    }
+};
+
+MacWebWindow* window_for(WKWebView* v) {
+    for (auto& w : live())
+        if (w->view == v) return w.get();
+    return nullptr;
+}
+
+void forget(MacWebWindow* w) {
+    detach(w);
+    w->teardown();
+    auto& l = live();
+    for (auto it = l.begin(); it != l.end(); ++it)
+        if (it->get() == w) {
+            std::unique_ptr<MacWebWindow> doomed = std::move(*it);
+            l.erase(it);
+            MacWebWindow* raw = doomed.release();
+            dispatch_async(dispatch_get_main_queue(), ^{ delete raw; });
+            break;
+        }
+    if (live().empty()) stop();
+}
+
+NSWindow* new_window(NSRect content, NSWindowStyleMask mask) {
+    NSWindow* w = [[JspWebNSWindow alloc] initWithContentRect:content styleMask:mask backing:NSBackingStoreBuffered defer:NO];
+    w.releasedWhenClosed = NO;
+    w.backgroundColor = [NSColor colorWithCalibratedWhite:0.07 alpha:1];
+    w.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+    return w;
+}
+
+MacWebWindow* add(std::unique_ptr<MacWebWindow> w) {
+    MacWebWindow* raw = w.get();
+    live().push_back(std::move(w));
+    attach(raw);
+    return raw;
+}
+
+NSWindow* create_main_window() {
+    start();
+    NSWindow* win = new_window(NSMakeRect(0, 0, 1280, 800), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable);
+    win.title = @"foobar2000";
+    win.minSize = NSMakeSize(480, 320);
+    if (![win setFrameUsingName:@"foo_js_panel.webui.main"]) [win center];
+    win.frameAutosaveName = @"foo_js_panel.webui.main";
+    MacWebWindow* w = add(std::make_unique<MacWebWindow>("main", win, page_url("index.html")));
+    w->main = true;
+    [win makeKeyAndOrderFront:nil];
+    return win;
+}
+
+void shutdown_all() {
+    for (auto& w : live()) {
+        detach(w.get());
+        w->teardown();
+        [w->window close];
+    }
+    live().clear();
+    stop();
+}
+
+}
+
+@implementation JspWebView
+- (NSPoint)pagePoint:(NSEvent*)e {
+    NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
+    if (!self.isFlipped) p.y = self.bounds.size.height - p.y;
+    return p;
+}
+static BOOL in_rects(NSArray<NSValue*>* rects, NSPoint p) {
+    for (NSValue* v in rects)
+        if (NSPointInRect(p, v.rectValue)) return YES;
+    return NO;
+}
+- (void)mouseDown:(NSEvent*)e {
+    self.lastMouseDown = e;
+    NSPoint p = [self pagePoint:e];
+    if (in_rects(self.dragRegions, p) && !in_rects(self.noDragRegions, p)) {
+        if (e.clickCount == 2) {
+            NSString* action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+            if ([action isEqualToString:@"Minimize"]) [self.window miniaturize:nil];
+            else if (![action isEqualToString:@"None"]) [self.window zoom:nil];
+        } else {
+            [self.window performWindowDragWithEvent:e];
+        }
+        return;
+    }
+    [super mouseDown:e];
+}
+- (BOOL)acceptsFirstMouse:(NSEvent*)e { return YES; }
+- (void)recordDrop:(id<NSDraggingInfo>)info {
+    static int seq = 0;
+    NSArray<NSURL*>* urls = [info.draggingPasteboard readObjectsForClasses:@[ NSURL.class ] options:@{ NSPasteboardURLReadingFileURLsOnlyKey: @YES }];
+    NSMutableArray* paths = [NSMutableArray new];
+    for (NSURL* u in urls) [paths addObject:u.path];
+    self.dropPaths = paths;
+    self.dropSession = [NSString stringWithFormat:@"drag-%d", ++seq];
+    id src = info.draggingSource;
+    self.dropSource = src == nil ? @"external" : (src == self ? @"self" : @"other-window");
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
+    [self recordDrop:info];
+    return [super draggingEntered:info];
+}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)info {
+    [self recordDrop:info];
+    if (MacWebWindow* w = window_for(self); w && subscribed("window.filesDropped")) {
+        Json paths = Json::array();
+        for (NSString* p in self.dropPaths) paths.push(u8(p));
+        emit_to(w->id, "window.filesDropped", Json::object().set("paths", paths));
+    }
+    return [super performDragOperation:info];
+}
+@end
+
+@implementation JspWebNSWindow
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return YES; }
+@end
+
+@implementation JspWebWindowDelegate
+- (void)state {
+    if (self.owner) emit_window_state(self.owner);
+}
+- (void)windowDidResize:(NSNotification*)n {
+    if (self.owner) self.owner->place_traffic_lights();
+    [self state];
+}
+- (void)windowDidMiniaturize:(NSNotification*)n { [self state]; }
+- (void)windowDidDeminiaturize:(NSNotification*)n { [self state]; }
+- (void)windowDidEnterFullScreen:(NSNotification*)n {
+    if (self.owner) self.owner->run_script("document.documentElement.classList.add('mac-fullscreen')");
+    [self state];
+}
+- (void)windowDidExitFullScreen:(NSNotification*)n {
+    if (self.owner) {
+        self.owner->pageFullscreen = false;
+        self.owner->enteredForPage = false;
+        self.owner->run_script("document.documentElement.classList.remove('mac-fullscreen')");
+        if (self.owner->frameless) self.owner->set_frameless(true);
+    }
+    [self state];
+}
+- (void)windowDidEndLiveResize:(NSNotification*)n {
+    if (self.owner) self.owner->place_traffic_lights();
+}
+- (void)activated:(BOOL)on {
+    if (!self.owner) return;
+    self.owner->place_traffic_lights();
+    emit_to(self.owner->id, "window:activated", Json::object().set("active", (bool)on));
+    [self state];
+}
+- (void)windowDidBecomeKey:(NSNotification*)n { [self activated:YES]; }
+- (void)windowDidResignKey:(NSNotification*)n { [self activated:NO]; }
+- (void)windowWillClose:(NSNotification*)n {
+    MacWebWindow* w = self.owner;
+    if (!w || w->main) return;
+    const std::string wid = w->id;
+    forget(w);
+    emit("window:popupClosed", Json::object().set("windowId", wid));
+}
+@end
+
+@implementation JspWebScheme
+- (instancetype)init {
+    if ((self = [super init])) _live = [NSHashTable weakObjectsHashTable];
+    return self;
+}
+- (void)webView:(WKWebView*)webView startURLSchemeTask:(id<WKURLSchemeTask>)task {
+    [self.live addObject:task];
+    NSString* etag = [task.request valueForHTTPHeaderField:@"If-None-Match"];
+    __weak JspWebScheme* weakSelf = self;
+    serve(u8(task.request.URL.absoluteString), u8(etag), [weakSelf, task](Response r) {
+        NSData* data = [NSData dataWithBytes:r.body.data() length:r.body.size()];
+        NSMutableDictionary* h = [@{ @"Content-Type": ns(r.mime), @"Access-Control-Allow-Origin": @"*", @"Cache-Control": ns(r.cache),
+                                     @"Content-Length": [NSString stringWithFormat:@"%lu", (unsigned long)data.length] } mutableCopy];
+        if (!r.etag.empty()) h[@"ETag"] = ns(r.etag);
+        const int status = r.status;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            JspWebScheme* s = weakSelf;
+            if (!s || ![s.live containsObject:task]) return;
+            [s.live removeObject:task];
+            NSHTTPURLResponse* resp = [[NSHTTPURLResponse alloc] initWithURL:task.request.URL statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:h];
+            [task didReceiveResponse:resp];
+            if (data.length) [task didReceiveData:data];
+            [task didFinish];
+        });
+    });
+}
+- (void)webView:(WKWebView*)webView stopURLSchemeTask:(id<WKURLSchemeTask>)task {
+    [self.live removeObject:task];
+}
+@end
+
+static BOOL trusted(WKFrameInfo* f) { return f.isMainFrame && [f.securityOrigin.protocol isEqualToString:kScheme]; }
+
+static Json body_json(WKScriptMessage* msg) {
+    Json j;
+    if ([msg.body isKindOfClass:NSString.class] && Json::parse(u8(msg.body), j) && j.is_object()) return j;
+    return Json::object();
+}
+
+@implementation JspWebController
+- (void)userContentController:(WKUserContentController*)ucc didReceiveScriptMessage:(WKScriptMessage*)msg replyHandler:(void (^)(id, NSString*))reply {
+    if (!trusted(msg.frameInfo)) {
+        reply(nil, @"the bridge is not available here");
+        return;
+    }
+    const Json body = body_json(msg);
+    MacWebWindow* w = window_for(msg.webView);
+    dispatch(body["method"].as_string(), body["params"], w ? w->id : "main", [reply](Json r) { reply(ns(r.dump()), nil); });
+}
+- (void)userContentController:(WKUserContentController*)ucc didReceiveScriptMessage:(WKScriptMessage*)msg {
+    if (!trusted(msg.frameInfo)) return;
+    const Json body = body_json(msg);
+    MacWebWindow* w = window_for(msg.webView);
+    if ([msg.name isEqualToString:@"fb2kLog"]) {
+        log_page(w ? w->id : "", body["level"].as_string(), body["text"].as_string());
+        return;
+    }
+    if (w && body["event"].is_string()) subscribe(w, body["event"].as_string(), body["on"].as_bool());
+}
+- (void)webView:(WKWebView*)wv decidePolicyForNavigationAction:(WKNavigationAction*)a decisionHandler:(void (^)(WKNavigationActionPolicy))h {
+    NSURL* u = a.request.URL;
+    NSString* scheme = u.scheme.lowercaseString;
+    MacWebWindow* w = window_for(wv);
+    const BOOL external = [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"];
+    const BOOL webPopup = w && !w->main && w->url.rfind("http", 0) == 0;
+    if ((a.targetFrame.isMainFrame && external && !webPopup) || [scheme isEqualToString:@"mailto"] || [scheme isEqualToString:@"tel"]) {
+        [NSWorkspace.sharedWorkspace openURL:u];
+        h(WKNavigationActionPolicyCancel);
+        return;
+    }
+    h(WKNavigationActionPolicyAllow);
+}
+- (WKWebView*)webView:(WKWebView*)wv createWebViewWithConfiguration:(WKWebViewConfiguration*)c forNavigationAction:(WKNavigationAction*)a windowFeatures:(WKWindowFeatures*)f {
+    if (a.request.URL) [NSWorkspace.sharedWorkspace openURL:a.request.URL];
+    return nil;
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView*)wv {
+    jsp::log::warn("web", "the page's content process ended; reloading");
+    [wv reload];
+}
+- (void)webView:(WKWebView*)wv runJavaScriptAlertPanelWithMessage:(NSString*)m initiatedByFrame:(WKFrameInfo*)f completionHandler:(void (^)(void))h {
+    NSAlert* a = [NSAlert new];
+    a.messageText = m ?: @"";
+    [a runModal];
+    h();
+}
+- (void)webView:(WKWebView*)wv runJavaScriptConfirmPanelWithMessage:(NSString*)m initiatedByFrame:(WKFrameInfo*)f completionHandler:(void (^)(BOOL))h {
+    NSAlert* a = [NSAlert new];
+    a.messageText = m ?: @"";
+    [a addButtonWithTitle:@"OK"];
+    [a addButtonWithTitle:@"Cancel"];
+    h([a runModal] == NSAlertFirstButtonReturn);
+}
+- (void)webView:(WKWebView*)wv runOpenPanelWithParameters:(WKOpenPanelParameters*)p initiatedByFrame:(WKFrameInfo*)f completionHandler:(void (^)(NSArray<NSURL*>*))h {
+    NSOpenPanel* op = [NSOpenPanel openPanel];
+    op.allowsMultipleSelection = p.allowsMultipleSelection;
+    op.canChooseDirectories = p.allowsDirectories;
+    [op beginSheetModalForWindow:wv.window completionHandler:^(NSModalResponse r) { h(r == NSModalResponseOK ? op.URLs : nil); }];
+}
+@end
+
+namespace jsp::web {
+
+std::string platform_name() { return "macos"; }
+
+std::string bridge_transport() {
+    return "  const H = window.webkit.messageHandlers;\n"
+           "  const T = {\n"
+           "    call: (m, p) => H.fb2k.postMessage(JSON.stringify({ method: m, params: p })).then((r) => JSON.parse(r)),\n"
+           "    sub: (e, on) => H.fb2kSub.postMessage(JSON.stringify({ event: e, on })),\n"
+           "    log: (level, text) => H.fb2kLog.postMessage(JSON.stringify({ level, text })),\n"
+           "  };\n";
+}
+
+WebWindow* open_popup(const Call& c, const std::string& wid) {
+    MacWebWindow* main = static_cast<MacWebWindow*>(find_window("main"));
+    const std::string url = c.str("url");
+    const bool frame = c.flag("frame", true), resizable = c.flag("resizable", true);
+    const double k = main ? scale_of(main->window) : NSScreen.mainScreen.backingScaleFactor;
+    const double width = c.number("width") > 0 ? c.number("width") / k : 800, height = c.number("height") > 0 ? c.number("height") / k : 600;
+    NSWindowStyleMask mask = frame ? (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable) : NSWindowStyleMaskBorderless;
+    if (resizable) mask |= NSWindowStyleMaskResizable;
+    NSWindow* win = new_window(NSMakeRect(0, 0, width, height), mask);
+    win.title = ns(c.str("title", "foobar2000"));
+    if (c.flag("transparent")) {
+        win.opaque = NO;
+        win.backgroundColor = NSColor.clearColor;
+    }
+    if (c.number("minWidth") > 0 || c.number("minHeight") > 0) win.contentMinSize = NSMakeSize(c.number("minWidth") / k, c.number("minHeight") / k);
+    if (c.flag("alwaysOnTop")) win.level = NSFloatingWindowLevel;
+    if (c.has("x") && c.has("y") && main) {
+        const NSRect r = from_pixels(main->window, { c.number("x"), c.number("y"), width * k, height * k });
+        [win setFrame:[win frameRectForContentRect:NSMakeRect(r.origin.x, r.origin.y, width, height)] display:NO];
+    } else {
+        [win center];
+    }
+    NSURL* target;
+    if (url.rfind("http://", 0) == 0 || url.rfind("https://", 0) == 0 || url.rfind("data:", 0) == 0) target = [NSURL URLWithString:ns(url)];
+    else {
+        const std::string page = url.empty() ? "index.html" : url;
+        target = page_url(page + (page.find('?') == std::string::npos ? "?" : "&") + "windowId=" + wid);
+    }
+    MacWebWindow* w = add(std::make_unique<MacWebWindow>(wid, win, target));
+    w->url = url;
+    w->profile = c.str("profile", "legacy");
+    [win makeKeyAndOrderFront:nil];
+    return w;
+}
+
+void file_dialog(WebWindow* parent, const FileDialog& spec, std::function<void(std::vector<std::string>)> done) {
+    NSSavePanel* panel;
+    if (spec.kind == FileDialog::Kind::Save) {
+        NSSavePanel* p = [NSSavePanel savePanel];
+        p.nameFieldStringValue = ns(spec.defaultName);
+        panel = p;
+    } else {
+        NSOpenPanel* p = [NSOpenPanel openPanel];
+        p.canChooseFiles = spec.kind == FileDialog::Kind::Open;
+        p.canChooseDirectories = spec.kind == FileDialog::Kind::Folder;
+        p.canCreateDirectories = spec.kind == FileDialog::Kind::Folder;
+        p.allowsMultipleSelection = spec.multiple;
+        panel = p;
+    }
+    panel.title = ns(spec.title);
+    panel.message = ns(spec.title);
+    if (!spec.defaultPath.empty()) {
+        BOOL dir = NO;
+        NSString* d = ns(spec.defaultPath);
+        if (![NSFileManager.defaultManager fileExistsAtPath:d isDirectory:&dir] || !dir) d = d.stringByDeletingLastPathComponent;
+        panel.directoryURL = [NSURL fileURLWithPath:d isDirectory:YES];
+    }
+    NSMutableArray<UTType*>* types = [NSMutableArray new];
+    bool any = false;
+    for (const auto& ext : spec.extensions) {
+        if (ext == "*") any = true;
+        else if (UTType* t = [UTType typeWithFilenameExtension:ns(ext)]) [types addObject:t];
+    }
+    if (types.count && !any) panel.allowedContentTypes = types;
+    auto finish = ^(NSModalResponse r) {
+        std::vector<std::string> out;
+        if (r == NSModalResponseOK) {
+            if ([panel isKindOfClass:NSOpenPanel.class])
+                for (NSURL* u in ((NSOpenPanel*)panel).URLs) out.push_back(u8(u.path));
+            else if (panel.URL) out.push_back(u8(panel.URL.path));
+        }
+        done(out);
+    };
+    MacWebWindow* w = static_cast<MacWebWindow*>(parent);
+    if (w && w->window.isVisible) [panel beginSheetModalForWindow:w->window completionHandler:finish];
+    else finish([panel runModal]);
+}
+
+bool reveal_path(const std::string& path) {
+    [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:ns(path)] ]];
+    return true;
+}
+
+bool open_url(const std::string& url) {
+    NSURL* u = [NSURL URLWithString:ns(url)];
+    return u && [NSWorkspace.sharedWorkspace openURL:u];
+}
+
+Json spawn_process(const std::string& executable, const std::vector<std::string>& args, const std::string& cwd, long long waitMs) {
+    NSString* exe = [ns(executable) stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" \t\"'"]];
+    NSFileManager* fm = NSFileManager.defaultManager;
+    NSString* resolved = exe;
+    if (![exe containsString:@"/"]) {
+        resolved = nil;
+        NSString* path = NSProcessInfo.processInfo.environment[@"PATH"] ?: @"/usr/bin:/bin:/usr/sbin:/sbin";
+        for (NSString* dir in [[path stringByAppendingString:@":/opt/homebrew/bin:/usr/local/bin"] componentsSeparatedByString:@":"]) {
+            NSString* cand = [dir stringByAppendingPathComponent:exe];
+            if ([fm isExecutableFileAtPath:cand]) {
+                resolved = cand;
+                break;
+            }
+        }
+    }
+    if (!resolved || ![fm isExecutableFileAtPath:resolved]) fail("NOT_FOUND", u8(exe) + " was not found");
+    NSTask* t = [NSTask new];
+    t.executableURL = [NSURL fileURLWithPath:resolved];
+    NSMutableArray* a = [NSMutableArray new];
+    for (const auto& s : args) [a addObject:ns(s)];
+    t.arguments = a;
+    if (!cwd.empty()) t.currentDirectoryURL = [NSURL fileURLWithPath:ns(cwd)];
+    NSError* err = nil;
+    if (![t launchAndReturnError:&err]) fail("OPERATION_FAILED", u8(err.localizedDescription));
+    if (waitMs > 0) {
+        NSDate* until = [NSDate dateWithTimeIntervalSinceNow:waitMs / 1000.0];
+        while (t.isRunning && until.timeIntervalSinceNow > 0) [NSThread sleepForTimeInterval:0.01];
+        if (!t.isRunning) {
+            if (t.terminationStatus != 0) fail("OPERATION_FAILED", "exited with " + std::to_string(t.terminationStatus));
+            return Json::object().set("processId", (int)t.processIdentifier).set("exited", true).set("exitCode", (int)t.terminationStatus);
+        }
+    }
+    return Json::object().set("processId", (int)t.processIdentifier);
+}
+
+int popup_menu(WebWindow* window, const jsp::Menu& menu) {
+    MacWebWindow* w = static_cast<MacWebWindow*>(window);
+    if (!w) {
+        if (live().empty()) return 0;
+        w = live().front().get();
+    }
+    const NSPoint inWindow = [w->window mouseLocationOutsideOfEventStream];
+    return jsp::mac_popup_menu(w->view, [w->view convertPoint:inWindow fromView:nil], menu);
+}
+
+}
+
+namespace {
+
+class web_user_interface : public user_interface {
+public:
+    const char* get_name() override { return "Web UI (JS Panel)"; }
+    fb2k::hwnd_t init(HookProc_t) override {
+        m_window = create_main_window();
+        return (__bridge void*)m_window;
+    }
+    void shutdown() override {
+        shutdown_all();
+        m_window = nil;
+    }
+    void activate() override {
+        [NSApp activateIgnoringOtherApps:YES];
+        if (m_window.isMiniaturized) [m_window deminiaturize:nil];
+        [m_window makeKeyAndOrderFront:nil];
+    }
+    void hide() override { [m_window miniaturize:nil]; }
+    bool is_visible() override { return m_window != nil && m_window.isVisible && !m_window.isMiniaturized; }
+    GUID get_guid() override { return kWebUiGuid; }
+    void override_statusbar_text(const char*) override {}
+    void revert_statusbar_text() override {}
+    void show_now_playing() override { activate(); }
+
+private:
+    NSWindow* m_window = nil;
+};
+service_factory_single_t<web_user_interface> g_webUi;
+
+class web_initquit : public initquit {
+public:
+    void on_quit() override { shutdown_all(); }
+};
+FB2K_SERVICE_FACTORY(web_initquit);
+
+}

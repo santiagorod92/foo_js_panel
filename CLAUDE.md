@@ -583,6 +583,41 @@ anything repo-specific stays in the repo's own sections.
   don't take lines from each other. `make mac-vm-mcp` / `win11-arm-mcp` drive every tool with
   `scripts/mcp-check.sh` (curl; win11-arm through an ssh tunnel). The guest's `/bin/bash` is 3.2, which
   mangles `\"` inside a nested `"$(…)"`: build JSON bodies in a variable first.
+- **Web UI (`window.fb2k` and `window.gf`):** a second engine next to QuickJS, a `user_interface` named "Web UI
+  (JS Panel)" that runs a template from `<profile>/webview-ui/<name>/` (`cfg_var.2D6B9E14-…` picks one; else the first
+  non-hidden folder with an `index.html`). Two protocols over one method registry: foo_ui_webview2's `window.fb2k`
+  (names as they are) and Gatefold 2.x's `window.gf` (registered as `gf/<name>`; `gf.call` unwraps the envelope and
+  throws an `Error` with `.code`). A template whose `gatefold.json` `requires.foo_gatefold` gets only `window.gf`:
+  Gatefold 2.x's `boot.js` shows its Windows-only upgrade page whenever `window.fb2k` exists. `gf.info.version` is the
+  `window.gf` level we implement (`kGfProtocol`, ≥ Gatefold's `HOST_MIN`, else it nags about an old component) and
+  `dataDir` is `%profile%`, which Gatefold's `gfnative.js` maps to `storage.*` relative paths (rooted in
+  `foo_js_panel/web-data/<template>/`). The protocol is read from Gatefold's MIT `js/gfnative.js`; foo_ui_webview2 is
+  GPL-3 and only its docs are used. Code: `src/web/bridge.cpp` SDK-free and tested (registry, envelopes, `Call`
+  params over `pui::mcp::Json`, windows and subscriptions, the injected JS), `host.cpp` the fb2k glue (tracks,
+  playlists, paths, `serve` for template files, `fb2k://artwork`, `/~art/track`, `/~art/file`, `/__pcm/`),
+  `api_*.cpp` both protocols side by side over the same helpers (`JSP_WEB_API` registrars run on the first window;
+  the always-registered callbacks return at once while nothing subscribed). Per platform only the webview, windows
+  (`WebWindow`), dialogs, shell and popup menus: `mac_web.mm` (WKWebView, `webui://app/`, `postMessage` with reply
+  carrying JSON strings, only the main frame of our scheme reaches the bridge, `pageZoom`); Windows is stubs until
+  the WebView2 host lands. `<html>` gets `platform-mac`. PCM reaches the page as a `/__pcm/<task>` fetch: the
+  `sharedbufferreceived` shim for `fb2k`, `gf.onPcm` for `gf`. foobar2000 mac can't instantiate the main menu with
+  a null root, so both menu APIs build it from the standard groups. *Install Web UI template…* reuses
+  `packages.cpp`'s zip reader (`read_zip_folder` with `index.html` as the marker, `install_folder` keeps `.<name>.old`).
+  `dispatch` logs every call or reply slower than 250 ms (`kSlowCallMs`) with its size: Gatefold's "tracks: N in X ms"
+  counts its own idle wait (`trackstore.js` reads in the background once the user and the library are quiet), the
+  host answers 6 600 tracks in ~0.3 s. Gatefold keeps its snapshots in IndexedDB, which WebKit persists per origin.
+  WebKit has no `app-region`, so on macOS the `gf` bridge reads the `app-region: drag / no-drag` rules from the page's
+  `<style>` elements (gfnative's `dragCss`) and turns a press there into `__window.drag` (`performWindowDragWithEvent`,
+  or the double-click action from `AppleActionOnDoubleClick`); it hides Gatefold's `#caption`, pads `#titlebar` by 80 px
+  and reports the drag band's height (`__window.chrome`, × `pageZoom`) so the traffic lights centre on it.
+  `gf/window.setFrame` answers a custom frame only where `supports_css_drag()`.
+  macOS's green button (native full screen) is reported to the page as *maximized*: `fullscreen` is only true when the
+  page asked for it (`set_fullscreen`, Gatefold's immersive mode that hides its sidebar), and leaving it only exits
+  the native full screen the page itself entered. `html.mac-fullscreen` drops the traffic lights' padding there.
+  Gatefold's own updater (`updater.js` `installOwn`) checks the release's SHA-256 in the page, writes it with
+  `storage.write` to `themes/<version>.new/`, then calls `gf/theme.activate`: the host copies that folder over the
+  template with `install_folder(…, keepOld)` (previous one = `.<name>.old`) and reloads; `gf/theme.rollback` swaps the
+  two. `capabilities` stays empty, so it never tries `component.update` (Gatefold's Windows DLL).
 - **Hardening:** 5 s budget per call (interrupt handler), 512 MB runtime memory, 1 MB stack. A
   script error stops the script (timers killed) and the panel paints the error + stack, like SMP.
 - **Windowless panels** (`windowless.cpp`, see Shared conventions › Windowless panels):
@@ -627,8 +662,8 @@ anything repo-specific stays in the repo's own sections.
   redistribute.
 - **README screenshots** live in `docs/screenshots/`, cropped (`sips`) from the UI tests'
   captures in `build/ui-test/` to the foobar2000 or editor window: never a server name or the
-  guest's desktop widgets, and album art or artist photos only in the Eole demo (the owner's
-  choice; the VM's library is their Navidrome server).
+  guest's desktop widgets, and album art or artist photos only in the Eole and Gatefold demos (the
+  owner's choice; the VM's library is their Navidrome server).
 
 ## Code map
 - `src/core/js_engine.{h,cpp}` — `JsEngine` (pimpl over QuickJS): globals `window`, `fb`, `gdi`,
@@ -682,6 +717,9 @@ anything repo-specific stays in the repo's own sections.
 - `src/core/audio_meters.{h,cpp}` — AudioWizard's real-time meters (BS.1770), tested in `tests/test_audio_meters.cpp`.
 - `src/core/theme_patches.{h,cpp}` — Eole's and Georgia-ReBORN's in-memory patches, applied by `include()` and `JsEngine::load`.
 - `src/core/waveform.{h,cpp}` — `WaveformBuilder` (peaks/RMS per point), tested in `tests/test_waveform.cpp`.
+- `src/web/` — the Web UI: `bridge.{h,cpp}` (SDK-free, `tests/test_web_bridge.cpp`), `host.{h,cpp}` (fb2k glue +
+  platform hooks), `api_*.cpp` (foo_ui_webview2's methods); `src/platform/mac/mac_web.mm` hosts it, `tests/webui/`
+  is the test template (`make mac-vm-webui`).
 - `src/mcp/mcp_tools.{h,cpp}` — the MCP tools over `Panel`, settings and lifecycle; its `mcp/mcp.h` and
   `mcp/mcp_files.h` includes are foo_ui_panels' `src/mcp/` (the shared core, through `PANELS_UI_SRC`).
 - `src/core/ui_module.{h,cpp}` — the `jsp:ui` module source. `src/core/packages.{h,cpp}` — package zip read/install/zip,
@@ -738,6 +776,10 @@ anything repo-specific stays in the repo's own sections.
 - **macOS Default UI layout:** *Edit Layout* writes `<profile>/UI-Layout.txt` and sets `Mac.UI.layoutID` to
   `93759692-3FF5-4301-8E1A-237D98BCB38F` (absent = a built-in layout); `ui.module` `6EBCE8DE-…` is the Default UI.
   The `layout` scenario writes those three and restores them, so per-panel `script=` is tested without the editor.
+- `make mac-vm-webui` / `mac-vm-webui-gf`: the Web UI as the UI module with `tests/webui` (`window.fb2k`) or
+  `tests/webui-gf` (`window.gf`: gf calls, then `theme.activate` and `theme.rollback`) as its template;
+  ui.module and the template setting are put back. Gatefold itself is tested by hand from its release zip
+  (third-party code, never committed or bundled).
 - `make mac-vm-features` / `win11-arm-features ARCH=…`: `tests/scripts/features.js` (built, git-ignored, from the
   Waveform seekbar sample + `features-hook.js`): docs files from the real component folder, `jsp:ui`, a dynamic command
   run through `RunMainMenuCommand`, `GetWaveformAsync` on the first track, the typings menu command.

@@ -197,6 +197,54 @@ requires the token on every request and refuses requests from web pages (Host an
 `<profile>/foo_js_panel/backups/`. Files can only be read and written in the profile folder and in the
 folders of the open panels' scripts.
 
+## Web UI (Gatefold and foo_ui_webview2 themes)
+
+JS Panel also has a **Web UI (JS Panel)** user interface: foobar2000's whole window becomes a web
+page. It speaks both APIs web themes for foobar2000 are written against:
+[foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2)'s `window.fb2k` and the
+`window.gf` of [Gatefold](https://github.com/DEVIROYrus/gatefold-foobar2000)'s own component, so
+Gatefold 2.x runs as well as 1.x and other foo_ui_webview2 templates. Those hosts are Windows only;
+the Web UI also runs on macOS.
+
+> **Status:** macOS (WebKit) works now. The Windows version (WebView2, x64, ARM64 and x86) comes
+> next; until then, use Gatefold's installer or foo_ui_webview2 on Windows.
+
+| | |
+|:---:|:---:|
+| ![Gatefold's Home on macOS, in the Web UI](docs/screenshots/gatefold-home.jpg) | ![Gatefold's Now playing on macOS, its colours taken from the cover](docs/screenshots/gatefold-nowplaying.jpg) |
+| Gatefold 2.5 on macOS: Home | Now playing, in the colours of the cover |
+
+**Installing a theme such as Gatefold:**
+
+1. Download the theme's zip. For Gatefold, `gatefold-theme-x.y.z.zip` from its
+   [latest release](https://github.com/DEVIROYrus/gatefold-foobar2000/releases/latest).
+2. *View › JS Panel › Install Web UI template…* and pick the zip. JS Panel unpacks it into
+   `webview-ui/<name>/` in the profile and makes it the template the Web UI loads (an older copy is
+   kept as `.<name>.old`).
+3. *Preferences › Display*: choose **Web UI (JS Panel)** as the user interface and restart foobar2000.
+
+Choosing the Web UI before any template is installed shows a page with the same *Install a
+template* button. A template can also be copied by hand into `webview-ui/<name>/` (its `index.html`
+directly inside); with several, *View › JS Panel › Web UI template…* picks one. Tracks from
+foo_navidrome are part of the library (*Navidrome tracks in the library*).
+
+A template that says it needs Gatefold's component (its `gatefold.json`) gets `window.gf`; any other
+gets `window.fb2k`. Playback, playlists and autoplaylists, the queue, the library (albums, search,
+folders), artwork, lyrics, tags and embedded covers, titleformat, the main and context menus, output
+devices, ReplayGain, DSP presets, advanced preferences, files and dialogs, HTTP, waveforms and decoded
+PCM, popup windows (Gatefold's mini player) and the window itself (zoom, full screen, always on top)
+are there. With Gatefold 2.x on macOS the window has no system title bar: Gatefold's own bar moves
+the window (a double click zooms it, as *System Settings* says), its Windows buttons are hidden and
+macOS's traffic lights sit at its left, centred on its buttons. What only Gatefold's or foo_ui_webview2's Windows components do answers `UNSUPPORTED` /
+`NOT_SUPPORTED`, and the themes hide it: the equalizer and playback speed, the taskbar and tray,
+Mica, updating the component itself, importing Gatefold 1.x's data. Gatefold 2.x's own *Update* still
+works: it downloads the new release, checks it, and JS Panel puts it in place of the template
+(the previous version is kept for its *Roll back*). A theme can check `fb2k.platform` /
+`gf.info.platform` (`'macos'`); `<html>` gets the `platform-mac` class. The theme's own files
+(`storage.*` in Gatefold) live in `foo_js_panel/web-data/<template>/` in the profile. Safari's
+*Develop* menu inspects the page; its console messages, errors and calls to methods the Web UI lacks
+go to `foo_js_panel.log` (INFO with *Verbose logging*).
+
 ## Columns UI themes (Eole and others)
 
 Themes made for Columns UI + Spider Monkey Panel ship a layout export, a `.fcl` file. Panels UI
@@ -469,6 +517,10 @@ warning), which is what to paste in an issue when a script doesn't work.
 7. **Beyond Spider Monkey Panel** (done: waveforms read by JS Panel itself, the `jsp:ui` widgets,
    typings and completion for writing scripts, the Waveform seekbar and Lyrics samples, package
    `.zip` import and export, Spider Monkey Panel 1.6's dynamic main menu commands).
+8. **Web UI** (in progress: foo_ui_webview2's `window.fb2k` and Gatefold's `window.gf` as a user
+   interface on macOS, so Gatefold 1.x and 2.x run there, and a template installer; next: the Windows
+   version on WebView2 for x64, ARM64 and x86, and the Web UI as a panel inside Default UI, Columns UI
+   and Panels UI layouts).
 
 ## Reporting a problem
 
@@ -506,6 +558,8 @@ make win11-arm-menus ARCH=arm64ec   # a popup menu, an InputBox and keys in the 
 make win11-arm-images ARCH=arm64ec  # off-screen images and translucent shapes in the VM, with a screenshot
 make mac-vm-features / make win11-arm-features ARCH=arm64ec   # SMP docs files, jsp:ui, a dynamic main menu command, GetWaveformAsync and the typings in a real foobar2000
 make mac-vm-mcp / make win11-arm-mcp ARCH=arm64ec   # the MCP server: every tool through scripts/mcp-check.sh (curl), the panel's PNG in build/ui-test/
+make mac-vm-webui  # the Web UI with tests/webui as its template: the window.fb2k bridge in the macOS VM, with a screenshot
+make mac-vm-webui-gf  # the same with tests/webui-gf: window.gf calls, then a theme update and its rollback
 make win11-arm-dragdrop ARCH=arm64ec  # a real mouse drag between two panels + the track clipboard in the VM
 make win11-arm-dragdrop-windowless ARCH=arm64ec  # the same drag onto a windowless panel (Panels UI's drop target)
 make mac-dragdrop  # the same in this Mac's foobar2000 (moves the pointer; needs Accessibility)
@@ -525,6 +579,14 @@ make mac-wsh / make win11-arm-wsh ARCH=arm64ec     # a WSH Panel Mod style scrip
   [Eole](https://github.com/Ottodix/Eole-foobar-theme) theme, the target that drove much of this
   work, and to WilB for the Biography script that ships with it. Eole isn't redistributed here;
   [Running the Eole theme](#running-the-eole-theme) only imports and adapts your own copy.
+- Thanks to [NereaFantasia](https://github.com/NereaFantasia), author of
+  [foo_ui_webview2](https://github.com/NereaFantasia/foo_ui_webview2), whose `window.fb2k` API the
+  [Web UI](#web-ui-gatefold-and-foo_ui_webview2-themes) speaks. It's reimplemented from its
+  documentation; no code is taken from it.
+- Thanks to [DEVIROYrus](https://github.com/DEVIROYrus), author of
+  [Gatefold](https://github.com/DEVIROYrus/gatefold-foobar2000), the theme the Web UI was built to run
+  on macOS; its `window.gf` API is followed from the theme's own code. Gatefold isn't redistributed
+  here: you install your own copy from its releases.
 
 ## License
 

@@ -281,6 +281,7 @@ public:
     bool sys_colour(int index, uint32_t& argb) override { return m_surface.sys_colour(index, argb); }
     bool pick_colour(uint32_t& argb) override { return m_surface.pick_colour(argb); }
 
+    void library_event(JsEngine::LibraryChange kind, metadb_handle_list_cref items);
 private:
     struct Callbacks;
     void later(std::function<void()> fn);
@@ -305,8 +306,6 @@ private:
     void on_items_added(metadb_handle_list_cref items) override;
     void on_items_removed(metadb_handle_list_cref items) override;
     void on_items_modified(metadb_handle_list_cref items) override;
-    void library_event(JsEngine::LibraryChange kind, metadb_handle_list_cref items);
-    void load_navidrome_library();
 
     Surface& m_surface;
     std::vector<std::string> m_console;
@@ -332,5 +331,11 @@ private:
     void watch_files();
     bool files_changed();
 };
+
+HttpResponse http_fetch(const HttpRequest& req, abort_callback& abort);
+MenuSourcePtr menu_tree_source(menu_tree_item::ptr root);
+metadb_handle_list navidrome_library_items();
+bool in_navidrome_library(const metadb_handle_ptr& h);
+void on_navidrome_library(std::function<void(metadb_handle_list_cref)> fn);
 
 }

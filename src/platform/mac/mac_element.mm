@@ -1083,10 +1083,23 @@ NSMenu* build_menu(const jsp::Menu& items, FooJsPanelMenuTarget* target) {
     return m;
 }
 
-int MacSurface::popup_menu(int x, int y, const jsp::Menu& menu) {
+}
+
+namespace jsp {
+
+int mac_popup_menu(NSView* view, NSPoint at, const Menu& menu) {
     FooJsPanelMenuTarget* target = [FooJsPanelMenuTarget new];
     NSMenu* m = build_menu(menu, target);
     target.chosen = 0;
+    [m popUpMenuPositioningItem:nil atLocation:at inView:view];
+    return (int)target.chosen;
+}
+
+}
+
+namespace {
+
+int MacSurface::popup_menu(int x, int y, const jsp::Menu& menu) {
     NSPoint at = NSMakePoint(x, y);
     if (NSWindow* w = view.window; w && w.screen) {
         const CGFloat margin = 24;
@@ -1097,8 +1110,7 @@ int MacSurface::popup_menu(int x, int y, const jsp::Menu& menu) {
         r.origin.y = std::min(r.origin.y, NSMaxY(screen) - margin);
         at = [view convertPoint:[w convertRectFromScreen:r].origin fromView:nil];
     }
-    [m popUpMenuPositioningItem:nil atLocation:at inView:view];
-    return (int)target.chosen;
+    return jsp::mac_popup_menu(view, at, menu);
 }
 
 NSCursor* cursor_for(int idc) {

@@ -25,6 +25,8 @@ on:
       - 'scripts/mac-click.sh'
       - 'tests/skins/**'
       - 'tests/scripts/**'
+      - 'tests/webui/**'
+      - 'tests/webui-gf/**'
   pull_request:
     paths-ignore:
       - '**.md'
@@ -48,6 +50,8 @@ on:
       - 'scripts/mac-click.sh'
       - 'tests/skins/**'
       - 'tests/scripts/**'
+      - 'tests/webui/**'
+      - 'tests/webui-gf/**'
   workflow_dispatch:
 
 permissions:
