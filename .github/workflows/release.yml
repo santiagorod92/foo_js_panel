@@ -76,14 +76,14 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
 
       - name: Install semantic-release + plugins
         working-directory: foo_js_panel
         run: |
           npm install --no-save --no-package-lock \
-            semantic-release@25 \
-            conventional-changelog-conventionalcommits@9 \
+            semantic-release@26 \
+            conventional-changelog-conventionalcommits@10 \
             @semantic-release/exec@7 \
             @semantic-release/github@12
 
