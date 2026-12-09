@@ -29,6 +29,9 @@ New to foobar2000 scripting? The pieces, in plain words:
   ([Setting up fooAvA](https://github.com/santiagorod92/foo_ui_panels#setting-up-fooava)).
 - **[foo_navidrome](https://github.com/santiagorod92/foo_navidrome)** is optional: it brings the
   music of your own Navidrome (Subsonic) server, and scripts see it like local files.
+- **Web themes** such as [Gatefold](https://github.com/DEVIROYrus/gatefold-foobar2000) are web
+  pages (HTML and JavaScript) that replace the whole window. They were made for Windows-only hosts;
+  JS Panel's **Web UI** runs them on macOS too, with nothing else to install.
 
 Every piece is a `.fb2k-component` file: double-click it (or drag it onto foobar2000) and restart
 foobar2000. No Python, no command line.
@@ -39,6 +42,7 @@ foobar2000. No Python, no command line.
 | Add one scripted panel to foobar2000's Default UI | JS Panel | [Installation](#installation) |
 | Run a script written for JScript Panel 3 or WSH Panel Mod | JS Panel | [JScript Panel 3 scripts](#jscript-panel-3-scripts), [WSH Panel Mod scripts](#wsh-panel-mod-scripts) |
 | Have an AI assistant (Claude, Cursor, VS Code…) write and fix panel scripts | JS Panel | [AI assistants (MCP)](#ai-assistants-mcp) |
+| Run **Gatefold** or another foo_ui_webview2 web theme on macOS | JS Panel | [Web UI](#web-ui-gatefold-and-foo_ui_webview2-themes) |
 | Bring back **fooAvA** | Panels UI only | [Setting up fooAvA](https://github.com/santiagorod92/foo_ui_panels#setting-up-fooava) |
 
 ## Screenshots
