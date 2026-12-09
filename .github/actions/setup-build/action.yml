@@ -27,14 +27,15 @@ runs:
       shell: bash
       run: test -f foobar2000/shared/shared-x64.lib && test -f foobar2000/shared/shared-ARM64EC.lib && test -f foobar2000/shared/shared-Win32.lib
 
-    - name: Install clang-cl / lld-link / cmake / ninja / ccache (LLVM 22)
+    - name: Install clang-cl / lld-link / cmake / ninja / ccache (LLVM 23)
       shell: bash
       run: |
         set -euo pipefail
-        LLVM=22
+        LLVM=23
         echo "LLVM_VERSION=$LLVM" >> "$GITHUB_ENV"
         wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
-        echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM main" | sudo tee /etc/apt/sources.list.d/llvm.list
+        CODENAME=$(. /etc/os-release && echo "$VERSION_CODENAME")
+        echo "deb http://apt.llvm.org/$CODENAME/ llvm-toolchain-$CODENAME-$LLVM main" | sudo tee /etc/apt/sources.list.d/llvm.list
         sudo apt-get update
         sudo apt-get install -y "clang-$LLVM" "lld-$LLVM" "llvm-$LLVM" "libclang-rt-$LLVM-dev" cmake ninja-build ccache
         BIN="/usr/lib/llvm-$LLVM/bin"
@@ -89,5 +90,5 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ runner.temp }}/ccache
-        key: ccache-${{ runner.os }}-llvm22-${{ inputs.ccache-key }}-${{ github.sha }}
-        restore-keys: ccache-${{ runner.os }}-llvm22-${{ inputs.ccache-key }}-
+        key: ccache-${{ runner.os }}-llvm23-${{ inputs.ccache-key }}-${{ github.sha }}
+        restore-keys: ccache-${{ runner.os }}-llvm23-${{ inputs.ccache-key }}-

@@ -487,7 +487,7 @@ the output of *Copy diagnostics*. It's redacted: your home folder becomes `~` an
 | **Spider Monkey Panel docs** | `Flags.js`, `Helpers.js`, `Codepages.js` from TheQwertiest/foo_spider_monkey_panel, vendored in `third_party/smp_docs` (MIT), built in for `include` | |
 | **miniz** | 3.0.2, vendored in `third_party/miniz` (MIT), for package `.zip` import and export | |
 | **C++ standard** | C++20 | |
-| **Windows** | clang-cl / lld-link (LLVM 22) + xwin, cross-compiled on Linux or macOS | x64 + x86 static CRT, ARM64EC dynamic CRT |
+| **Windows** | clang-cl / lld-link (LLVM 23) + xwin, cross-compiled on Linux or macOS | x64 + x86 static CRT, ARM64EC dynamic CRT |
 | **macOS** | CMake + Ninja (Xcode tools), universal arm64 + x86_64, macOS 11+ | |
 
 ```

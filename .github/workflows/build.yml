@@ -64,7 +64,7 @@ env:
 
 jobs:
   version:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     if: >-
       github.event_name == 'push' &&
       !contains(github.event.head_commit.message, '[skip ci]') &&
@@ -127,7 +127,7 @@ jobs:
   build:
     needs: version
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -171,7 +171,7 @@ jobs:
           retention-days: 7
 
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout foo_js_panel
         uses: actions/checkout@v7
