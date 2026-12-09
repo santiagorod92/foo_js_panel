@@ -252,6 +252,10 @@ anything repo-specific stays in the repo's own sections.
   files unmodified). Plain C, builds with clang-cl for every Windows arch and with Apple clang;
   SpiderMonkey/V8 don't fit the cross toolchain and JavaScriptCore is mac-only. No JIT: fine for
   SMP-era scripts.
+- **API errors are thrown with `throw_api_error()`** (`js_engine.cpp`): an `InternalError`, like SMP,
+  that scripts can catch. QuickJS-ng 0.18 makes every `JS_ThrowInternalError` uncatchable (its own
+  interrupt and out-of-memory errors), so the helper calls `JS_ResetUncatchableError` after throwing;
+  calling `JS_ThrowInternalError` directly for an API error would make `try/catch` in scripts miss it.
 - **API target: Spider Monkey Panel 1.6** (names, argument order, ARGB colours, `DT_*` and packed
   StringFormat flags, pixel font sizes). JScript Panel 3 may come later as a shim over it.
 - **A layout element, not part of Panels UI:** `ui_element` (DUI) on Windows, `ui_element_mac` on

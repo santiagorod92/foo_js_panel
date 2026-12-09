@@ -8,8 +8,10 @@
 #include "quickjs.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdarg>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <string_view>
@@ -37,6 +39,17 @@ long long now_ms() {
 long long now_us() {
     using namespace std::chrono;
     return duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+JSValue JS_PRINTF_FORMAT_ATTR(2, 3) throw_api_error(JSContext* ctx, JS_PRINTF_FORMAT const char* fmt, ...) {
+    char msg[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    JS_ThrowInternalError(ctx, "%s", msg);
+    JS_ResetUncatchableError(ctx);
+    return JS_EXCEPTION;
 }
 
 JSClassID g_grClass = 0, g_fontClass = 0, g_tfClass = 0, g_handleClass = 0, g_listClass = 0, g_bitmapClass = 0, g_infoClass = 0,
@@ -827,7 +840,7 @@ pui::gfx::Pixels* pixels_of(JSContext* ctx, Bitmap& b) {
     if (!b.px) {
         auto px = std::make_shared<pui::gfx::Pixels>();
         if (!b.image || !I(ctx)->host.image_pixels(*b.image, *px)) {
-            JS_ThrowInternalError(ctx, "can't read the bitmap's pixels");
+            throw_api_error(ctx, "can't read the bitmap's pixels");
             return nullptr;
         }
         b.px = std::move(px);
@@ -1309,7 +1322,7 @@ JSValue bitmap_GetGraphics(JSContext* ctx, JSValueConst self, int, JSValueConst*
     release_graphics((*bp)->open);
     auto g = std::make_unique<Graphics>();
     g->own = I(ctx)->host.pixels_canvas(*px, 1.0);
-    if (!g->own) return JS_ThrowInternalError(ctx, "GetGraphics: can't draw on this bitmap");
+    if (!g->own) return throw_api_error(ctx, "GetGraphics: can't draw on this bitmap");
     g->canvas = g->own.get();
     g->target = *bp;
     (*bp)->open = g.get();
@@ -1721,7 +1734,7 @@ JSValue manager_init(JSContext* ctx, JSValueConst self, MenuSourcePtr source, co
     MenuManager* mm = manager_of(self);
     if (!mm) return JS_ThrowTypeError(ctx, "not a menu manager");
     mm->source = std::move(source);
-    if (!mm->source) return JS_ThrowInternalError(ctx, "%s: no menu", what);
+    if (!mm->source) return throw_api_error(ctx, "%s: no menu", what);
     return JS_UNDEFINED;
 }
 
@@ -1749,7 +1762,7 @@ JSValue manager_BuildMenu(JSContext* ctx, JSValueConst self, int argc, JSValueCo
     MenuManager* mm = manager_of(self);
     MenuPtr* m = argc > 0 ? menu_of(argv[0]) : nullptr;
     if (!m || !*m) return JS_ThrowTypeError(ctx, "BuildMenu: argument 1 is not a MenuObject");
-    if (!mm || !mm->source) return JS_ThrowInternalError(ctx, "BuildMenu: call %s first", mm && mm->main ? "Init" : "InitContext");
+    if (!mm || !mm->source) return throw_api_error(ctx, "BuildMenu: call %s first", mm && mm->main ? "Init" : "InitContext");
     const int base = arg_int(ctx, argc, argv, 1, 1);
     const int count = arg_int(ctx, argc, argv, 2, -1);
     const int maxId = count < 0 ? -1 : mm->main ? base + count - 1 : count;
@@ -2452,7 +2465,7 @@ JSValue utils_InputBox(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
     std::string value = def;
     const bool ok = e->modal([&] { return e->host.input_box(prompt, caption, value); });
     if (ok) return new_string(ctx, value);
-    if (arg_bool(ctx, argc, argv, 4)) return JS_ThrowInternalError(ctx, "Dialog window was closed");
+    if (arg_bool(ctx, argc, argv, 4)) return throw_api_error(ctx, "Dialog window was closed");
     return new_string(ctx, def);
 }
 
@@ -2695,7 +2708,7 @@ JSValue plman_SetPlaylistLockedActions(JSContext* ctx, JSValueConst, int argc, J
     const unsigned mask = lock_mask_of(arg_strings(ctx, argc, argv, 1), unknown);
     if (!unknown.empty()) return JS_ThrowRangeError(ctx, "SetPlaylistLockedActions: unknown action '%s'", unknown.c_str());
     if (!I(ctx)->host.set_playlist_lock(p, mask))
-        return JS_ThrowInternalError(ctx, "SetPlaylistLockedActions: playlist %d is locked by another component", p);
+        return throw_api_error(ctx, "SetPlaylistLockedActions: playlist %d is locked by another component", p);
     return JS_UNDEFINED;
 }
 
@@ -3654,7 +3667,7 @@ JSValue native_missing(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
 
 JSValue native_pushClip(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     Graphics* g = argc > 0 ? graphics_of(argv[0]) : nullptr;
-    if (!g || !g->canvas) return JS_ThrowInternalError(ctx, "PushLayer: gr is no longer valid");
+    if (!g || !g->canvas) return throw_api_error(ctx, "PushLayer: gr is no longer valid");
     g->canvas->push_clip(Rect{ arg_int(ctx, argc, argv, 1), arg_int(ctx, argc, argv, 2), arg_int(ctx, argc, argv, 3), arg_int(ctx, argc, argv, 4) });
     ++g->clips;
     return JS_UNDEFINED;
@@ -5224,7 +5237,7 @@ JSValue global_include(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
             bundled = true;
         }
     }
-    if (path.empty()) return JS_ThrowInternalError(ctx, "include: can't read %s", script_relative(e, spec).c_str());
+    if (path.empty()) return throw_api_error(ctx, "include: can't read %s", script_relative(e, spec).c_str());
     bool always = false;
     if (argc > 1 && JS_IsObject(argv[1])) {
         JSValue v = JS_GetPropertyStr(ctx, argv[1], "always_evaluate");
@@ -5293,7 +5306,7 @@ JSModuleDef* module_load(JSContext* ctx, const char* name, void* opaque) {
     return m;
 }
 
-int interrupt(JSRuntime*, void* opaque) {
+int interrupt(JSContext*, void* opaque) {
     auto* e = static_cast<JsEngine::Impl*>(opaque);
     return e->deadline != 0 && now_ms() > e->deadline;
 }

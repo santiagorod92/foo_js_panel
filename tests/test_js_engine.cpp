@@ -169,6 +169,18 @@ TEST("engine: a runaway script is interrupted") {
     CHECK(e.error().find("longer than") != std::string::npos);
 }
 
+TEST("engine: try/catch can't swallow the interrupt, but still catches API errors") {
+    t::FakeHost host;
+    JsEngine e(host, 200);
+    CHECK(!e.load("try { for (;;) {} } catch (err) { console.log('caught'); }", ""));
+    CHECK(e.error().find("longer than") != std::string::npos);
+    CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("caught")) == host.console_lines.end());
+    t::FakeHost apiHost;
+    JsEngine ok(apiHost);
+    CHECK(ok.load("try { fb.CreateContextMenuManager().BuildMenu(window.CreatePopupMenu(), 1); } catch (err) { console.log(err.name); }", ""));
+    CHECK(!apiHost.console_lines.empty() && apiHost.console_lines.back() == "InternalError");
+}
+
 TEST("engine: window size and on_size") {
     t::FakeHost host;
     JsEngine e(host);
