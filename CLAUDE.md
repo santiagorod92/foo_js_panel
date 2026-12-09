@@ -102,7 +102,7 @@ anything repo-specific stays in the repo's own sections.
   `marc2k3` or `razielanarki` mirrors: they're stale and missing `helpers-mac/`.
 - **Location:** one checkout, shared by all three repos: `../foobar2000/{SDK,helpers,helpers-mac,
   shared,foobar2000_component_client}` + `../pfc`. A bump therefore affects every repo at once. CI
-  re-clones upstream's default branch on every run.
+  checks out the tag pinned next to `repository: reupen/foobar2000-sdk-unmodified` (`ref:`).
 - **In use: SDK-2026-12-03-v2.** foobar2000 v2.26; C++20 is required (since 2026-09-16).
 - **Bump procedure:**
   1. Clone the tag into a scratch dir.
@@ -111,7 +111,8 @@ anything repo-specific stays in the repo's own sections.
   4. `git grep` every repo for every symbol the diff touches.
   5. Copy the changed files into the siblings.
   6. Build every leg of every repo and run every test suite.
-  7. Update the version in "In use" above (all copies) and in each README's development table.
+  7. Update the version in "In use" above (all copies), in each README's development table and in
+     the CI `ref:` of every repo (Renovate's PR does the `ref:`).
 - **Sync history:**
   - 2026-09-16: C++20 is required. pfc now redirects to `shared.dll` through
     `wrap_pfc_hooks.h`, and the ARM64EC link needed the hooks. `skipTrack.h` was added.
