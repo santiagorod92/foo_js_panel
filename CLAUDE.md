@@ -556,7 +556,7 @@ anything repo-specific stays in the repo's own sections.
   The editors' completion: `completion_query`/`filter_completions` (`editor_console.cpp`), Windows Ctrl+Space shows a
   `TrackPopupMenu` at the caret and replaces the prefix, macOS answers NSTextView's completion delegate (Ctrl+Space, F5,
   ⌥Esc) with each name's tail past the word range NSTextView picked.
-- **Packages (.zip):** `packages.cpp` (SDK-free) over `third_party/miniz` (3.0.2, the same copy as foo_ui_panels):
+- **Packages (.zip):** `packages.cpp` (SDK-free) over `third_party/miniz` (3.1.2, the same copy as foo_ui_panels):
   `package.json` at the top or in one folder (the shallowest), paths with `..`/absolute refused, 20 000 entries / 512 MB
   caps, id limited to `[A-Za-z0-9{}_.-]`; installs into `.<id>.partial` then renames over the old copy. Panel menu
   *Import package…* / *Export package…* (only while a package runs); `Surface::choose_file(FileChoice)` is the one
