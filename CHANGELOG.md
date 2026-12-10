@@ -3,6 +3,14 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.17.2](https://github.com/santiagorod92/foo_js_panel/compare/v1.17.1...v1.17.2) (2026-12-10)
+
+### Changed
+- `window.Parent` answers `foo_js_panel` again instead of pretending to be Spider Monkey Panel,
+  and playlists locked with `plman.SetPlaylistLockedActions` carry the same name, as SMP does with
+  its own. regorxxx's scripts recognise JS Panel from their next release on; older releases show
+  their "This script requires…" notice on load.
+
 ## [1.17.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.17.0...v1.17.1) (2026-12-10)
 
 ### Fixed

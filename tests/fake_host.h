@@ -605,7 +605,7 @@ struct FakeHost : jsp::JsHost {
         return true;
     }
     unsigned playlist_lock_mask(int p) override { return foreignLocks.count(p) ? 0x7fu : locks[p]; }
-    std::string playlist_lock_name(int p) override { return foreignLocks.count(p) ? foreignLocks[p] : locks[p] ? "JS Panel" : ""; }
+    std::string playlist_lock_name(int p) override { return foreignLocks.count(p) ? foreignLocks[p] : locks[p] ? "foo_js_panel" : ""; }
     bool set_playlist_lock(int p, unsigned mask) override {
         if (foreignLocks.count(p)) return false;
         locks[p] = mask;

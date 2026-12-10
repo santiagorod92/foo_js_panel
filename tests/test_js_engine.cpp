@@ -282,7 +282,7 @@ TEST("engine: include's error, ScriptInfo.Path and window.Parent give regorxxx's
     const auto& lines = host.console_lines;
     CHECK_EQ(lines[lines.size() - 3], sep + "x" + sep + "helpers" + sep);
     CHECK_EQ(lines[lines.size() - 2], sep + "x" + sep);
-    CHECK_EQ(lines.back(), sep + "x" + sep + "main.js foo_spider_monkey_panel");
+    CHECK_EQ(lines.back(), sep + "x" + sep + "main.js foo_js_panel");
 }
 
 TEST("engine: include falls back to the component folder, as SMP's samples expect") {
@@ -2265,7 +2265,7 @@ TEST("engine: playlist locked actions") {
                  "                 () => plman.GetPlaylistLockedActions(9)])"
                  "  try { f(); } catch (e) { console.log(e.name); }", ""));
     CHECK(!e.failed());
-    const std::vector<std::string> want = { "AddItems,RemovePlaylist JS Panel 7 foo_other", "0", "RangeError", "InternalError", "RangeError" };
+    const std::vector<std::string> want = { "AddItems,RemovePlaylist foo_js_panel 7 foo_other", "0", "RangeError", "InternalError", "RangeError" };
     CHECK(host.console_lines == want);
 }
 

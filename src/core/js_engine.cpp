@@ -3127,7 +3127,7 @@ const JSCFunctionListEntry kWindowFuncs[] = {
     JS_CGETSET_DEF("MaxWidth", window_GetInt<&JsEngine::Impl::maxW>, window_SetInt<&JsEngine::Impl::maxW>),
     JS_CGETSET_DEF("MaxHeight", window_GetInt<&JsEngine::Impl::maxH>, window_SetInt<&JsEngine::Impl::maxH>),
     JS_CGETSET_DEF("ScriptInfo", window_ScriptInfo, nullptr),
-    JS_PROP_STRING_DEF("Parent", "foo_spider_monkey_panel", 0),
+    JS_PROP_STRING_DEF("Parent", "foo_js_panel", 0),
     JS_CGETSET_DEF("Name", window_Name, nullptr),
     JS_CFUNC_DEF("DefineScript", 2, window_DefineScript),
     JS_CFUNC_DEF("DefinePanel", 2, window_DefineScript),

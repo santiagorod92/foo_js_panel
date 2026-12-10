@@ -573,7 +573,7 @@ public:
     bool execute_default_action(t_size) override { return false; }
     void on_playlist_index_change(t_size i) override { index = i; }
     void on_playlist_remove() override;
-    void get_lock_name(pfc::string_base& out) override { out = "JS Panel"; }
+    void get_lock_name(pfc::string_base& out) override { out = "foo_js_panel"; }
     void show_ui() override {}
     t_uint32 get_filter_mask() override { return m_mask; }
 
