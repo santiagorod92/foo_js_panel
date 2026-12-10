@@ -44,6 +44,7 @@ foobar2000. No Python, no command line.
 | Have an AI assistant (Claude, Cursor, VS Code…) write and fix panel scripts | JS Panel | [AI assistants (MCP)](#ai-assistants-mcp) |
 | Run **Gatefold** or another foo_ui_webview2 web theme, on Windows or macOS | JS Panel | [Web UI](#web-ui-gatefold-and-foo_ui_webview2-themes) |
 | Bring back **fooAvA** | Panels UI only | [Setting up fooAvA](https://github.com/santiagorod92/foo_ui_panels#setting-up-fooava) |
+| Change a theme's colours, layout or behaviour, or make my own | JS Panel and/or Panels UI | [Customizing guides](docs/README.md): [JS Panel scripts](docs/js-panel-scripts.md), [Web UI templates](docs/web-ui-templates.md), [Panels UI skins](https://github.com/santiagorod92/foo_ui_panels/blob/main/docs/customizing-skins.md) |
 
 ## Screenshots
 
