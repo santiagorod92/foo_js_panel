@@ -2,6 +2,7 @@
 #include "fb2k.h"
 #include "core/js_engine.h"
 #include "web/bridge.h"
+#include "web/page_server.h"
 
 #include <functional>
 #include <optional>
@@ -64,15 +65,13 @@ std::string scale_image(const std::string& bytes, int maxSize, std::string& mime
 bool template_wants_gf();
 Json gf_info(const std::string& window);
 std::string data_dir();
+bool origin_migrated();
+void mark_origin_migrated(std::size_t values, const std::string& origin);
 Json gf_track(const metadb_handle_ptr& h);
 metadb_handle_ptr gf_handle(const Json& ref);
 metadb_handle_list gf_handles(const Json& refs);
 std::string gf_art_url(const metadb_handle_ptr& h, const std::string& type = "front");
 
-struct Response {
-    int status = 200;
-    std::string body, mime = "application/octet-stream", etag, cache = "no-cache";
-};
 void serve(const std::string& url, const std::string& ifNoneMatch, std::function<void(Response)> done);
 void put_pcm(const std::string& id, std::string bytes);
 std::string take_pcm(const std::string& id);

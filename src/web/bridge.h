@@ -137,6 +137,9 @@ bool resolve_page(const std::string& root, std::string_view urlPath, std::string
 std::string percent_decode(std::string_view s);
 std::string percent_encode(std::string_view s);
 std::string url_path(std::string_view url);
+inline constexpr const char* kMigratePage = "/__jsp_migrate.html";
+std::string migrate_page(const std::string& sendJs);
+std::string restore_script(const Json& items, const std::string& origin);
 std::map<std::string, std::string> url_query(std::string_view url);
 std::string base64_decode(std::string_view s);
 std::string sniff_image_mime(std::string_view bytes);

@@ -289,6 +289,16 @@ F12 (or *Inspect* in the page's context menu) opens the WebView2 developer tools
 *Develop* menu inspects the page; its console messages, errors and calls to methods the Web UI lacks
 go to `foo_js_panel.log` (INFO with *Verbose logging*).
 
+The page is served from a web address, as YouTube's embedded player requires (it refuses a page
+without one with error 153, *Video player configuration error*), so Gatefold's YouTube view plays
+videos. On Windows that's `https://foo-ui-webview2.local/`, the same address foo_ui_webview2 uses,
+answered inside WebView2. On macOS WebKit can't answer an `https` address itself, so while the Web UI
+is open JS Panel serves the template on `http://127.0.0.1:41790/` (the next free port up to 41799),
+only to its own window: every request must carry a cookie with a token made at each start, and
+anything else gets *403*. The server stops with the Web UI's last window. The page's saved settings
+(`localStorage`) are copied once from the old `webui://app` address; the file
+`foo_js_panel/webui-origin-migrated` in the profile marks that it's done.
+
 ## Columns UI themes (Eole and others)
 
 Themes made for Columns UI + Spider Monkey Panel ship a layout export, a `.fcl` file. Panels UI

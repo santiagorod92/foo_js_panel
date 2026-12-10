@@ -282,3 +282,13 @@ TEST("waveform: extremes keep the sign of each point's loudest sample") {
     CHECK(std::fabs(w.extremes[0] + 0.9f) < 1e-6f);
     CHECK(std::fabs(w.extremes[1] - 0.8f) < 1e-6f);
 }
+
+TEST("web bridge: the origin move reads every saved value once and restores only the missing ones, top frame of the new origin only") {
+    const std::string page = migrate_page("send(s);");
+    CHECK(page.find("localStorage.key(i)") != std::string::npos);
+    CHECK(page.find("const s = JSON.stringify(d); send(s);") != std::string::npos);
+    const std::string js = restore_script(Json::object().set("a", "1").set("q\"x", "</script>"), "https://foo-ui-webview2.local");
+    CHECK(js.rfind("if (window === window.top && location.origin === \"https://foo-ui-webview2.local\")", 0) == 0);
+    CHECK(js.find("if (localStorage.getItem(k) === null) localStorage.setItem(k, d[k])") != std::string::npos);
+    CHECK(js.find("\"q\\\"x\":") != std::string::npos);
+}

@@ -608,13 +608,26 @@ anything repo-specific stays in the repo's own sections.
   playlists, paths, `serve` for template files, `fb2k://artwork`, `/~art/track`, `/~art/file`, `/__pcm/`),
   `api_*.cpp` both protocols side by side over the same helpers (`JSP_WEB_API` registrars run on the first window;
   the always-registered callbacks return at once while nothing subscribed). Per platform only the webview, windows
-  (`WebWindow`), dialogs, shell and popup menus: `mac_web.mm` (WKWebView, `webui://app/`, `postMessage` with reply
-  carrying JSON strings, only the main frame of our scheme reaches the bridge, `pageZoom`) and `win_web.cpp`
-  (WebView2: `webui` and `fb2k` registered as custom schemes and served from `WebResourceRequested` with a deferral
-  completed on the main thread, `chrome.webview.postMessage` both ways with an id per call, messages only from
-  `webui://app/`, the bridge only in the top frame). `<html>` gets `platform-mac` / `platform-windows`.
+  (`WebWindow`), dialogs, shell and popup menus: `mac_web.mm` (WKWebView, the page on the loopback
+  `PageServer`, `postMessage` with reply carrying JSON strings, only the main frame of our origin reaches the bridge,
+  `pageZoom`) and `win_web.cpp` (WebView2: `https://foo-ui-webview2.local/*` and `fb2k://` served from
+  `WebResourceRequested` with a deferral completed on the main thread, `chrome.webview.postMessage` both ways with an
+  id per call, messages only from that origin, the bridge only in the top frame). `<html>` gets `platform-mac` / `platform-windows`.
   WebView2 runs document-created scripts before `<html>` exists, so the bridge marks the root once it appears.
   WebView2 has its own `chrome.webview`, so the bridge reroutes its `sharedbufferreceived` listeners to the shim.
+  **The page has a web origin** because YouTube's embedded player answers error 153 to a page without an http(s)
+  Referer (`webui://app` failed even with `origin=https://<bundle id>`). Windows uses foo_ui_webview2's own
+  `https://foo-ui-webview2.local` (Gatefold already knows it). WKWebView can't handle `https` with a scheme handler nor
+  set a subframe's Referer, so macOS serves the template from `PageServer` (`page_server.cpp`, SDK-free, tested in
+  `tests/test_page_server.cpp`): `127.0.0.1:41790` (+9 tries; the port is part of the origin, so it stays fixed),
+  keep-alive, a thread per connection, requests handed to `serve()` on the main thread; only while the Web UI is open
+  (`start_pages`/`stop_pages`), and only requests carrying the `jsp_page` cookie (a fresh token per start, set
+  `SameSite=Lax` in the default `WKHTTPCookieStore` before the first load: `Strict` wasn't sent on the navigation
+  from `webui://`). The MCP `Listener` didn't fit (one connection at a time, `Connection: close`, `no-store`). The
+  origin move copies `localStorage` once (Gatefold's settings live there): the main window first loads
+  `webui://app/__jsp_migrate.html`, which posts every key, then a document-start `restore_script` (top frame of the new
+  origin only: WebView2 also runs it in iframes, YouTube's included) sets the missing ones; `webui-origin-migrated` in
+  `foo_js_panel/` marks it done. IndexedDB isn't moved (Gatefold rebuilds its snapshots).
   The WebView2 SDK isn't committed (its static loaders are 33 MB): `scripts/webview2-sdk.sh` fetches the pinned
   NuGet package (SHA-256 checked) into `SDK_ROOT/webview2-<version>/` and build.sh passes it to CMake. The x64
   `WebView2LoaderStatic.lib` is also linked into the ARM64EC DLL (there's no ARM64EC one; it works, tested), so no
@@ -754,7 +767,8 @@ anything repo-specific stays in the repo's own sections.
 - `src/core/audio_meters.{h,cpp}` — AudioWizard's real-time meters (BS.1770), tested in `tests/test_audio_meters.cpp`.
 - `src/core/theme_patches.{h,cpp}` — Eole's and Georgia-ReBORN's in-memory patches, applied by `include()` and `JsEngine::load`.
 - `src/core/waveform.{h,cpp}` — `WaveformBuilder` (peaks/RMS per point), tested in `tests/test_waveform.cpp`.
-- `src/web/` — the Web UI: `bridge.{h,cpp}` (SDK-free, `tests/test_web_bridge.cpp`), `host.{h,cpp}` (fb2k glue +
+- `src/web/` — the Web UI: `bridge.{h,cpp}` (SDK-free, `tests/test_web_bridge.cpp`), `page_server.{h,cpp}` (the macOS
+  loopback server, SDK-free, `tests/test_page_server.cpp`), `host.{h,cpp}` (fb2k glue +
   platform hooks), `api_*.cpp` (foo_ui_webview2's methods); `src/platform/mac/mac_web.mm` and
   `src/platform/win/win_web.cpp` host it, `tests/webui/` is the test template (`make mac-vm-webui`, `win11-arm-webui`).
 - `src/mcp/mcp_tools.{h,cpp}` — the MCP tools over `Panel`, settings and lifecycle; its `mcp/mcp.h` and

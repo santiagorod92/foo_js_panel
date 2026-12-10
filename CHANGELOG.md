@@ -3,6 +3,14 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.17.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.17.0...v1.17.1) (2026-12-10)
+
+### Fixed
+- Web UI: Gatefold's YouTube videos play. YouTube refused them with error 153 because the page had
+  no web address; it's now served from `https://foo-ui-webview2.local/` on Windows and from
+  `http://127.0.0.1:41790/` on macOS (only to JS Panel's own window, while the Web UI is open). The
+  theme's saved settings move along on the first start.
+
 ## [1.17.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.16.1...v1.17.0) (2026-12-10)
 
 ### Highlights

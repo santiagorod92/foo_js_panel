@@ -40,12 +40,15 @@ std::string take(LPWSTR s) {
 constexpr GUID kWebUiGuid = { 0x8A3F5C21, 0x6D4E, 0x4B97, { 0xA1, 0x0C, 0x3E, 0x72, 0xD9, 0x58, 0x46, 0xB3 } };
 constexpr GUID kPlacementGuid = { 0x4C1E7B39, 0x92A6, 0x4F0D, { 0x8E, 0x53, 0x17, 0xB4, 0x6A, 0x2D, 0xC9, 0x81 } };
 constexpr wchar_t kClass[] = L"JspWebUI";
-constexpr char kOrigin[] = "webui://app/";
+constexpr char kSite[] = "https://foo-ui-webview2.local";
+constexpr char kOrigin[] = "https://foo-ui-webview2.local/";
+constexpr char kMigrateUrl[] = "webui://app/__jsp_migrate.html";
 
 cfg_struct_t<WINDOWPLACEMENT> g_placement(kPlacementGuid, WINDOWPLACEMENT{});
 user_interface::HookProc_t g_hook = nullptr;
 ComPtr<ICoreWebView2Environment> g_env;
 bool g_envFailed = false, g_envStarted = false;
+fb2k::objRef g_migrateWait;
 std::vector<std::function<void()>> g_envWaiting;
 
 class WinWebWindow;
@@ -86,14 +89,14 @@ void with_env(std::function<void()> fn) {
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     ComPtr<ICoreWebView2EnvironmentOptions4> o4;
     if (SUCCEEDED(options.As(&o4))) {
-        const wchar_t* origins[] = { L"webui://app" };
+        const wchar_t* origins[] = { L"webui://app", L"https://foo-ui-webview2.local" };
         auto app = Microsoft::WRL::Make<CoreWebView2CustomSchemeRegistration>(L"webui");
         app->put_TreatAsSecure(TRUE);
         app->put_HasAuthorityComponent(TRUE);
         auto art = Microsoft::WRL::Make<CoreWebView2CustomSchemeRegistration>(L"fb2k");
         art->put_TreatAsSecure(TRUE);
         art->put_HasAuthorityComponent(TRUE);
-        art->SetAllowedOrigins(1, origins);
+        art->SetAllowedOrigins(2, origins);
         ICoreWebView2CustomSchemeRegistration* schemes[] = { app.Get(), art.Get() };
         o4->SetCustomSchemeRegistrations(2, schemes);
     }
@@ -156,6 +159,7 @@ public:
     std::vector<std::string> dropPaths;
     std::string dropSession;
     double zoomFactor = 1;
+    std::wstring restoreScript;
     bool nonClient = false, pageFullscreen = false;
     LONG_PTR savedStyle = 0;
     WINDOWPLACEMENT savedPlacement{ sizeof(WINDOWPLACEMENT) };
@@ -207,6 +211,7 @@ public:
         const std::string js = "if (window === window.top) " +
                                bridge_script(platform_name(), bridge_transport(), template_wants_gf() ? gf_info(id) : Json());
         view->AddScriptToExecuteOnDocumentCreated(widen(js).c_str(), nullptr);
+        view->AddWebResourceRequestedFilter(L"https://foo-ui-webview2.local/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
         view->AddWebResourceRequestedFilter(L"webui://*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
         view->AddWebResourceRequestedFilter(L"fb2k://*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
         EventRegistrationToken t;
@@ -224,7 +229,16 @@ public:
             PendingResource& p = resources()[rid];
             p.args = a;
             a->GetDeferral(&p.deferral);
-            serve(take(uri), etag, [rid](Response r) { fb2k::inMainThread([rid, r = std::move(r)]() mutable { finish_resource(rid, std::move(r)); }); });
+            const std::string u = take(uri);
+            if (u.rfind("webui://", 0) == 0 && url_path(u) == kMigratePage) {
+                Response r;
+                r.mime = "text/html; charset=utf-8";
+                r.cache = "no-store";
+                r.body = migrate_page("window.chrome.webview.postMessage({ jspMigrate: s });");
+                finish_resource(rid, std::move(r));
+                return S_OK;
+            }
+            serve(u, etag, [rid](Response r) { fb2k::inMainThread([rid, r = std::move(r)]() mutable { finish_resource(rid, std::move(r)); }); });
             return S_OK;
         }).Get(), &t);
         view->add_WebMessageReceived(Callback<ICoreWebView2WebMessageReceivedEventHandler>([this](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* a) -> HRESULT {
@@ -236,7 +250,7 @@ public:
             a->get_Uri(&uri);
             const std::string u = take(uri);
             const std::string scheme = lower(u.substr(0, u.find(':')));
-            const bool external = scheme == "http" || scheme == "https";
+            const bool external = (scheme == "http" || scheme == "https") && u.rfind(kOrigin, 0) != 0;
             const bool webPopup = !main && url.rfind("http", 0) == 0;
             if ((external && !webPopup) || scheme == "mailto" || scheme == "tel") {
                 open_url(u);
@@ -266,6 +280,9 @@ public:
         view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>([me = id](ICoreWebView2* v, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
             BOOL ok = FALSE;
             a->get_IsSuccess(&ok);
+            if (ok)
+                for (auto& x : live())
+                    if (x->id == me) x->restored();
             if (!ok) {
                 COREWEBVIEW2_WEB_ERROR_STATUS status;
                 a->get_WebErrorStatus(&status);
@@ -286,11 +303,17 @@ public:
     void message(ICoreWebView2WebMessageReceivedEventArgs* a) {
         LPWSTR src = nullptr;
         a->get_Source(&src);
-        if (take(src).rfind(kOrigin, 0) != 0) return;
+        const std::string source = take(src);
         LPWSTR raw = nullptr;
         if (FAILED(a->get_WebMessageAsJson(&raw))) return;
         Json body;
         if (!Json::parse(take(raw), body) || !body.is_object()) return;
+        if (source == kMigrateUrl) {
+            Json items;
+            if (main && !origin_migrated() && body["jspMigrate"].is_string() && Json::parse(body["jspMigrate"].as_string(), items) && items.is_object()) migrate(items);
+            return;
+        }
+        if (source.rfind(kOrigin, 0) != 0) return;
         if (body["log"].is_string()) return log_page(id, body["log"].as_string(), body["text"].as_string());
         if (body["sub"].is_string()) return subscribe(this, body["sub"].as_string(), body["on"].as_bool());
         if (body["drop"].is_string()) return record_drop(a, body["drop"].as_string());
@@ -329,6 +352,33 @@ public:
             for (const auto& p : dropPaths) paths.push(p);
             emit_to(id, "window.filesDropped", Json::object().set("paths", paths));
         }
+    }
+
+    void migrate(const Json& items) {
+        g_migrateWait.release();
+        mark_origin_migrated(items.keys().size(), kSite);
+        if (items.keys().empty()) {
+            view->Navigate(page_url("index.html").c_str());
+            return;
+        }
+        const std::string me = id;
+        view->AddScriptToExecuteOnDocumentCreated(widen(restore_script(items, kSite)).c_str(),
+            Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>([me](HRESULT, LPCWSTR scriptId) -> HRESULT {
+                for (auto& x : live())
+                    if (x->id == me && x->view) {
+                        x->restoreScript = scriptId ? scriptId : L"";
+                        x->view->Navigate(page_url("index.html").c_str());
+                    }
+                return S_OK;
+            }).Get());
+    }
+
+    void restored() {
+        if (restoreScript.empty() || !view) return;
+        LPWSTR src = nullptr;
+        if (FAILED(view->get_Source(&src)) || take(src).rfind(kOrigin, 0) != 0) return;
+        view->RemoveScriptToExecuteOnDocumentCreated(restoreScript.c_str());
+        restoreScript.clear();
     }
 
     void fit() {
@@ -656,8 +706,19 @@ HWND create_main_window() {
     start();
     const double k = GetDpiForSystem() / 96.0;
     HWND hwnd = make_hwnd(L"foobar2000", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0, CW_USEDEFAULT, CW_USEDEFAULT, (int)(1280 * k), (int)(800 * k), nullptr);
-    WinWebWindow* w = add(std::make_unique<WinWebWindow>("main", hwnd, page_url("index.html")));
+    const bool migrating = !origin_migrated();
+    WinWebWindow* w = add(std::make_unique<WinWebWindow>("main", hwnd, migrating ? widen(kMigrateUrl) : page_url("index.html")));
     w->main = true;
+    if (migrating)
+        g_migrateWait = fb2k::registerTimer(10, [] {
+            fb2k::inMainThread([] { g_migrateWait.release(); });
+            for (auto& x : live()) {
+                LPWSTR src = nullptr;
+                if (!x->main || !x->view || FAILED(x->view->get_Source(&src)) || take(src) != kMigrateUrl) continue;
+                jsp::log::warn("web", "the saved page values could not be read; trying again next start");
+                x->view->Navigate(page_url("index.html").c_str());
+            }
+        });
     WINDOWPLACEMENT p = g_placement;
     if (p.length == sizeof(WINDOWPLACEMENT)) {
         const int show = p.showCmd == SW_SHOWMINIMIZED ? SW_SHOWNORMAL : (int)p.showCmd;
@@ -677,6 +738,7 @@ void shutdown_all() {
         forget(w);
         DestroyWindow(h);
     }
+    g_migrateWait.release();
     g_hook = nullptr;
     stop();
 }

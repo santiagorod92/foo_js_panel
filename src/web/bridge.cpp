@@ -674,4 +674,14 @@ std::uint64_t fnv1a(std::string_view bytes) {
     return h;
 }
 
+std::string migrate_page(const std::string& sendJs) {
+    return "<!doctype html><meta charset=utf-8><script>(() => { const d = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); "
+           "d[k] = localStorage.getItem(k); } } catch (e) {} const s = JSON.stringify(d); " + sendJs + " })();</script>";
+}
+
+std::string restore_script(const Json& items, const std::string& origin) {
+    return "if (window === window.top && location.origin === " + Json(origin).dump() + ") (() => { const d = " + items.dump() +
+           "; for (const k of Object.keys(d)) { try { if (localStorage.getItem(k) === null) localStorage.setItem(k, d[k]); } catch (e) {} } })();";
+}
+
 }

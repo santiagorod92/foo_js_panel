@@ -4,6 +4,7 @@
 #include "../../fb2k.h"
 #include "../../core/log.h"
 #include "../../web/host.h"
+#include "mcp/mcp.h"
 
 #include <memory>
 #include <vector>
@@ -23,6 +24,8 @@ std::string u8(NSString* s) { return [s isKindOfClass:NSString.class] && s.UTF8S
 constexpr GUID kWebUiGuid = { 0x8A3F5C21, 0x6D4E, 0x4B97, { 0xA1, 0x0C, 0x3E, 0x72, 0xD9, 0x58, 0x46, 0xB3 } };
 constexpr CGFloat kTitlebarHeight = 46;
 NSString* const kScheme = @"webui";
+constexpr int kPagePort = 41790;
+constexpr int kPagePortTries = 10;
 
 class MacWebWindow;
 std::vector<std::unique_ptr<MacWebWindow>>& live() {
@@ -33,6 +36,8 @@ std::vector<std::unique_ptr<MacWebWindow>>& live() {
 }
 
 @interface JspWebView : WKWebView
+@property (nonatomic, copy) NSString* bridgeScript;
+@property (nonatomic, assign) BOOL restoring;
 @property (nonatomic, copy) NSArray<NSValue*>* dragRegions;
 @property (nonatomic, copy) NSArray<NSValue*>* noDragRegions;
 @property (nonatomic, strong) NSEvent* lastMouseDown;
@@ -87,11 +92,63 @@ NSArray<NSValue*>* ns_rects(const std::vector<WebRect>& list) {
     return out;
 }
 
+PageServer g_pages;
+bool g_cookieReady = false;
+NSMutableArray<dispatch_block_t>* g_waiting;
+
 NSURL* page_url(const std::string& page) {
     std::string p = page.empty() ? "index.html" : page;
     while (!p.empty() && (p[0] == '/' || p[0] == '.')) p.erase(0, 1);
-    return [NSURL URLWithString:ns("webui://app/" + p)];
+    return [NSURL URLWithString:ns((g_pages.running() ? g_pages.origin() + "/" : std::string("webui://app/")) + p)];
 }
+
+bool our_page(NSString* scheme, NSString* host, NSInteger port) {
+    if ([scheme isEqualToString:kScheme]) return true;
+    return g_pages.running() && [scheme isEqualToString:@"http"] && [host isEqualToString:@"127.0.0.1"] && port == g_pages.port();
+}
+
+void when_ready(dispatch_block_t load) {
+    if (g_cookieReady || !g_pages.running()) return load();
+    if (!g_waiting) g_waiting = [NSMutableArray new];
+    [g_waiting addObject:load];
+}
+
+void serve_page(const PageRequest& req, std::function<void(Response)> done) {
+    const std::string url = g_pages.origin() + req.target;
+    auto it = req.headers.find("if-none-match");
+    const std::string etag = it == req.headers.end() ? std::string() : it->second;
+    dispatch_async(dispatch_get_main_queue(), ^{ serve(url, etag, done); });
+}
+
+void start_pages() {
+    if (g_pages.running()) return;
+    std::string error;
+    if (!g_pages.start(kPagePort, kPagePortTries, pui::mcp::random_token(), serve_page, error)) {
+        jsp::log::warn("web", "pages stay on webui:// (" + error + "); YouTube embeds will not play");
+        return;
+    }
+    if (g_pages.port() != kPagePort) jsp::log::warn("web", "port " + std::to_string(kPagePort) + " is taken: the page's saved data is kept per port");
+    jsp::log::info("web", "pages served on " + g_pages.origin());
+    g_cookieReady = false;
+    NSHTTPCookie* cookie = [NSHTTPCookie cookieWithProperties:@{
+        NSHTTPCookieDomain: @"127.0.0.1", NSHTTPCookiePath: @"/", NSHTTPCookieName: ns(kPageCookie), NSHTTPCookieValue: ns(g_pages.token()),
+        NSHTTPCookieSameSitePolicy: NSHTTPCookieSameSiteLax, @"HttpOnly": @"TRUE"
+    }];
+    [WKWebsiteDataStore.defaultDataStore.httpCookieStore setCookie:cookie completionHandler:^{
+        g_cookieReady = true;
+        NSArray<dispatch_block_t>* pending = g_waiting;
+        g_waiting = nil;
+        for (dispatch_block_t b in pending) b();
+    }];
+}
+
+void stop_pages() {
+    g_pages.stop();
+    g_cookieReady = false;
+    g_waiting = nil;
+}
+
+bool needs_migration() { return g_pages.running() && !origin_migrated(); }
 
 void ensure_globals() {
     if (g_controller) return;
@@ -108,6 +165,7 @@ JspWebView* make_view(NSRect frame, const std::string& wid) {
     [ucc addScriptMessageHandlerWithReply:g_controller contentWorld:WKContentWorld.pageWorld name:@"fb2k"];
     [ucc addScriptMessageHandler:g_controller contentWorld:WKContentWorld.pageWorld name:@"fb2kSub"];
     [ucc addScriptMessageHandler:g_controller contentWorld:WKContentWorld.pageWorld name:@"fb2kLog"];
+    [ucc addScriptMessageHandler:g_controller contentWorld:WKContentWorld.pageWorld name:@"fb2kMigrate"];
     NSString* js = ns(bridge_script(platform_name(), bridge_transport(), template_wants_gf() ? gf_info(wid) : Json()));
     [ucc addUserScript:[[WKUserScript alloc] initWithSource:js injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     c.userContentController = ucc;
@@ -123,6 +181,7 @@ JspWebView* make_view(NSRect frame, const std::string& wid) {
     v.allowsMagnification = NO;
     [v setValue:@NO forKey:@"drawsBackground"];
     if (@available(macOS 13.3, *)) v.inspectable = YES;
+    v.bridgeScript = js;
     return v;
 }
 
@@ -143,7 +202,28 @@ public:
         delegate = [JspWebWindowDelegate new];
         delegate.owner = this;
         w.delegate = delegate;
-        [view loadRequest:[NSURLRequest requestWithURL:url]];
+        load(url);
+    }
+
+    void load(NSURL* url) {
+        __weak JspWebView* v = view;
+        when_ready(^{ [v loadRequest:[NSURLRequest requestWithURL:url]]; });
+    }
+
+    void restore_storage(const Json& items) {
+        if (items.keys().empty()) return;
+        view.restoring = YES;
+        [view.configuration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:ns(restore_script(items, g_pages.origin()))
+                                                                                         injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                                                      forMainFrameOnly:YES]];
+    }
+
+    void restored() {
+        if (!view.restoring) return;
+        view.restoring = NO;
+        WKUserContentController* ucc = view.configuration.userContentController;
+        [ucc removeAllUserScripts];
+        [ucc addUserScript:[[WKUserScript alloc] initWithSource:view.bridgeScript injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     }
 
     void teardown() {
@@ -277,7 +357,7 @@ public:
         else view.dragRegions = ns_rects(regions);
     }
 
-    void reload() override { [view loadRequest:[NSURLRequest requestWithURL:page_url(main ? "index.html" : url)]]; }
+    void reload() override { load(page_url(main ? "index.html" : url)); }
 
     void titlebar_double_click() override {
         NSString* action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
@@ -346,7 +426,10 @@ void forget(MacWebWindow* w) {
             dispatch_async(dispatch_get_main_queue(), ^{ delete raw; });
             break;
         }
-    if (live().empty()) stop();
+    if (live().empty()) {
+        stop_pages();
+        stop();
+    }
 }
 
 NSWindow* new_window(NSRect content, NSWindowStyleMask mask) {
@@ -366,13 +449,22 @@ MacWebWindow* add(std::unique_ptr<MacWebWindow> w) {
 
 NSWindow* create_main_window() {
     start();
+    start_pages();
     NSWindow* win = new_window(NSMakeRect(0, 0, 1280, 800), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable);
     win.title = @"foobar2000";
     win.minSize = NSMakeSize(480, 320);
     if (![win setFrameUsingName:@"foo_js_panel.webui.main"]) [win center];
     win.frameAutosaveName = @"foo_js_panel.webui.main";
-    MacWebWindow* w = add(std::make_unique<MacWebWindow>("main", win, page_url("index.html")));
+    NSURL* first = needs_migration() ? [NSURL URLWithString:ns(std::string("webui://app") + kMigratePage)] : page_url("index.html");
+    MacWebWindow* w = add(std::make_unique<MacWebWindow>("main", win, first));
     w->main = true;
+    if (needs_migration())
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            MacWebWindow* m = static_cast<MacWebWindow*>(find_window("main"));
+            if (!m || ![m->view.URL.scheme isEqualToString:kScheme] || u8(m->view.URL.path) != kMigratePage) return;
+            jsp::log::warn("web", "the saved page values could not be read; trying again next start");
+            m->load(page_url("index.html"));
+        });
     [win makeKeyAndOrderFront:nil];
     return win;
 }
@@ -384,6 +476,7 @@ void shutdown_all() {
         [w->window close];
     }
     live().clear();
+    stop_pages();
     stop();
 }
 
@@ -496,6 +589,16 @@ static BOOL in_rects(NSArray<NSValue*>* rects, NSPoint p) {
 }
 - (void)webView:(WKWebView*)webView startURLSchemeTask:(id<WKURLSchemeTask>)task {
     [self.live addObject:task];
+    if ([task.request.URL.scheme isEqualToString:kScheme] && u8(task.request.URL.path) == kMigratePage) {
+        NSData* data = [ns(migrate_page("window.webkit.messageHandlers.fb2kMigrate.postMessage(s);")) dataUsingEncoding:NSUTF8StringEncoding];
+        NSHTTPURLResponse* resp = [[NSHTTPURLResponse alloc] initWithURL:task.request.URL statusCode:200 HTTPVersion:@"HTTP/1.1"
+                                                            headerFields:@{ @"Content-Type": @"text/html; charset=utf-8", @"Cache-Control": @"no-store" }];
+        [self.live removeObject:task];
+        [task didReceiveResponse:resp];
+        [task didReceiveData:data];
+        [task didFinish];
+        return;
+    }
     NSString* etag = [task.request valueForHTTPHeaderField:@"If-None-Match"];
     __weak JspWebScheme* weakSelf = self;
     serve(u8(task.request.URL.absoluteString), u8(etag), [weakSelf, task](Response r) {
@@ -520,7 +623,14 @@ static BOOL in_rects(NSArray<NSValue*>* rects, NSPoint p) {
 }
 @end
 
-static BOOL trusted(WKFrameInfo* f) { return f.isMainFrame && [f.securityOrigin.protocol isEqualToString:kScheme]; }
+static BOOL trusted(WKFrameInfo* f) { return f.isMainFrame && our_page(f.securityOrigin.protocol, f.securityOrigin.host, f.securityOrigin.port); }
+
+static void finish_migration(MacWebWindow* w, const Json& items) {
+    mark_origin_migrated(items.keys().size(), g_pages.origin());
+    if (!w) return;
+    w->restore_storage(items);
+    w->load(page_url("index.html"));
+}
 
 static Json body_json(WKScriptMessage* msg) {
     Json j;
@@ -542,6 +652,13 @@ static Json body_json(WKScriptMessage* msg) {
     if (!trusted(msg.frameInfo)) return;
     const Json body = body_json(msg);
     MacWebWindow* w = window_for(msg.webView);
+    if ([msg.name isEqualToString:@"fb2kMigrate"]) {
+        Json items;
+        if (!w || !w->main || !needs_migration() || ![msg.frameInfo.securityOrigin.protocol isEqualToString:kScheme]) return;
+        if (!([msg.body isKindOfClass:NSString.class] && Json::parse(u8(msg.body), items) && items.is_object())) items = Json::object();
+        finish_migration(w, items);
+        return;
+    }
     if ([msg.name isEqualToString:@"fb2kLog"]) {
         log_page(w ? w->id : "", body["level"].as_string(), body["text"].as_string());
         return;
@@ -552,7 +669,7 @@ static Json body_json(WKScriptMessage* msg) {
     NSURL* u = a.request.URL;
     NSString* scheme = u.scheme.lowercaseString;
     MacWebWindow* w = window_for(wv);
-    const BOOL external = [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"];
+    const BOOL external = ([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) && !our_page(scheme, u.host, u.port.integerValue);
     const BOOL webPopup = w && !w->main && w->url.rfind("http", 0) == 0;
     if ((a.targetFrame.isMainFrame && external && !webPopup) || [scheme isEqualToString:@"mailto"] || [scheme isEqualToString:@"tel"]) {
         [NSWorkspace.sharedWorkspace openURL:u];
@@ -560,6 +677,10 @@ static Json body_json(WKScriptMessage* msg) {
         return;
     }
     h(WKNavigationActionPolicyAllow);
+}
+- (void)webView:(WKWebView*)wv didFinishNavigation:(WKNavigation*)nav {
+    MacWebWindow* w = window_for(wv);
+    if (w && our_page(wv.URL.scheme, wv.URL.host, wv.URL.port.integerValue) && ![wv.URL.scheme isEqualToString:kScheme]) w->restored();
 }
 - (WKWebView*)webView:(WKWebView*)wv createWebViewWithConfiguration:(WKWebViewConfiguration*)c forNavigationAction:(WKNavigationAction*)a windowFeatures:(WKWindowFeatures*)f {
     if (a.request.URL) [NSWorkspace.sharedWorkspace openURL:a.request.URL];

@@ -623,6 +623,20 @@ bool template_wants_gf() {
     return Json::parse(read_file(join_path(root, "gatefold.json")), manifest) && manifest["requires"].has("foo_gatefold");
 }
 
+std::string migrated_marker() { return join_path(join_path(profile_dir(), "foo_js_panel"), "webui-origin-migrated"); }
+
+bool origin_migrated() {
+    std::error_code ec;
+    return std::filesystem::exists(fs_path(migrated_marker()), ec);
+}
+
+void mark_origin_migrated(std::size_t values, const std::string& origin) {
+    std::error_code ec;
+    std::filesystem::create_directories(fs_path(dir_of(migrated_marker())), ec);
+    if (!write_file(migrated_marker(), std::to_string(values) + "\n")) log::warn("web", "can't write " + migrated_marker());
+    log::info("web", "moved " + std::to_string(values) + " saved page values from webui://app to " + origin);
+}
+
 std::string data_dir() {
     const std::string root = template_root();
     return join_path(join_path(join_path(profile_dir(), "foo_js_panel"), "web-data"), root.empty() ? std::string("none") : file_name(root));
