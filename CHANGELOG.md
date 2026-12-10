@@ -3,6 +3,16 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.17.3](https://github.com/santiagorod92/foo_js_panel/compare/v1.17.2...v1.17.3) (2026-12-10)
+
+### Fixed
+- `utils.GetWaveformAsync` works like JSplitter's, which had it first: it resolves to a
+  `Float32Array` of averaged peaks and takes `start`, `duration` and an `on_progress` callback
+  (return `false` to cancel), so scripts written for JSplitter, like Not-A-Waveform-Seekbar-SMP,
+  read the waveform JS Panel gives them. The previous `{ peaks, rms }` result is now
+  `utils.GetWaveformAsyncV2`, with the same arguments. The built-in Waveform seekbar sample uses it;
+  an edited copy of that sample needs `GetWaveformAsync` renamed to `GetWaveformAsyncV2`.
+
 ## [1.17.2](https://github.com/santiagorod92/foo_js_panel/compare/v1.17.1...v1.17.2) (2026-12-10)
 
 ### Changed

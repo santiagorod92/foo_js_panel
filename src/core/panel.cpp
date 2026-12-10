@@ -14,6 +14,9 @@
 #include "sample_script.h"
 #include "settings.h"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <thread>
 #include <unordered_set>
@@ -1154,27 +1157,64 @@ void Panel::navidrome_lyrics(const TrackPtr& t, LyricsDone done) {
     }).detach();
 }
 
-void Panel::waveform(const TrackPtr& t, int points, WaveformDone done) {
+void Panel::waveform(const TrackPtr& t, const WaveformRequest& req, WaveformProgress progress, WaveformDone done) {
     const metadb_handle_ptr h = handle_of(t);
     if (h.is_empty()) return done({}, "not a track");
+    const double length = h->get_length();
+    if (req.duration <= 0 && !(length > 0)) return done({}, "the track's length is unknown, so a duration is needed");
+    if (length > 0 && req.start >= length) return done(WaveformBuilder(req.points, 0).finish(), "");
+    const double span = length > 0 ? (req.duration > 0 ? std::min(req.duration, length - req.start) : length - req.start) : req.duration;
     const std::string path = h->get_path();
     const t_uint32 subsong = h->get_subsong_index();
-    const double length = h->get_length();
+    const int points = req.points;
+    const double start = req.start;
     auto abort = m_abort;
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
     const std::string who = label(m_path);
-    std::thread([path, subsong, length, points, abort, who, done = std::move(done)]() mutable {
-        WaveformBuilder builder(points, length);
+    std::thread([path, subsong, span, start, points, abort, cancelled, who, progress = std::move(progress), done = std::move(done)]() mutable {
+        WaveformBuilder builder(points, span);
         std::string error;
         try {
             input_decoder::ptr decoder;
             input_entry::g_open_for_decoding(decoder, nullptr, path.c_str(), *abort);
             decoder->initialize(subsong, input_flag_simpledecode, *abort);
+            double skip = start;
+            if (start > 0 && decoder->can_seek()) {
+                decoder->seek(start, *abort);
+                skip = 0;
+            }
             audio_chunk_impl chunk;
             std::vector<float> samples;
-            while (decoder->run(chunk, *abort)) {
-                const audio_sample* data = chunk.get_data();
-                samples.assign(data, data + chunk.get_used_size());
-                builder.add(samples.data(), chunk.get_sample_count(), chunk.get_channels(), chunk.get_sample_rate());
+            std::uint64_t limit = 0, skipFrames = 0, taken = 0;
+            int sent = 0;
+            auto last = std::chrono::steady_clock::now();
+            while (!*cancelled && decoder->run(chunk, *abort)) {
+                const unsigned channels = chunk.get_channels(), rate = chunk.get_sample_rate();
+                const std::size_t frames = chunk.get_sample_count();
+                if (!limit) {
+                    limit = std::max<std::uint64_t>(1, (std::uint64_t)std::llround(span * rate));
+                    skipFrames = (std::uint64_t)std::llround(skip * rate);
+                }
+                const std::size_t dropped = (std::size_t)std::min<std::uint64_t>(frames, skipFrames);
+                skipFrames -= dropped;
+                const std::size_t used = (std::size_t)std::min<std::uint64_t>(frames - dropped, limit - taken);
+                const audio_sample* data = chunk.get_data() + dropped * channels;
+                samples.assign(data, data + used * channels);
+                builder.add(samples.data(), used, channels, rate);
+                taken += used;
+                if (progress) {
+                    const int ready = builder.completed();
+                    const auto now = std::chrono::steady_clock::now();
+                    if (ready > sent && (ready == points || now - last >= std::chrono::milliseconds(100))) {
+                        auto part = std::make_shared<Waveform>(builder.range(sent, ready));
+                        fb2k::inMainThread([abort, cancelled, progress, part, from = sent]() {
+                            if (!abort->is_aborting() && !*cancelled && !progress(*part, from)) *cancelled = true;
+                        });
+                        sent = ready;
+                        last = now;
+                    }
+                }
+                if (taken >= limit) break;
             }
         } catch (const exception_aborted&) {
             return;
@@ -1184,8 +1224,10 @@ void Panel::waveform(const TrackPtr& t, int points, WaveformDone done) {
         if (abort->is_aborting()) return;
         if (!error.empty()) log::warn("js", "[" + who + "] waveform: " + error);
         auto result = std::make_shared<Waveform>(error.empty() ? builder.finish() : Waveform());
-        fb2k::inMainThread([abort, result, error, done = std::move(done)]() {
-            if (!abort->is_aborting()) done(std::move(*result), error);
+        fb2k::inMainThread([abort, cancelled, result, error, done = std::move(done)]() {
+            if (abort->is_aborting()) return;
+            if (*cancelled) done({}, "cancelled");
+            else done(std::move(*result), error);
         });
     }).detach();
 }

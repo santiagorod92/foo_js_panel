@@ -467,7 +467,7 @@ function load() {
     message = h ? 'Reading the waveform…' : 'Nothing playing';
     window.Repaint();
     if (!h) return;
-    utils.GetWaveformAsync(h, points).then(w => {
+    utils.GetWaveformAsyncV2(h, points).then(w => {
         if (id !== token) return;
         wave = w;
         message = '';

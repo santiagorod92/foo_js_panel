@@ -11,9 +11,13 @@ function on_main_menu_dynamic(id) { console.log('features: dynamic ' + id); }
 const featuresItems = plman.GetPlaylistItems(plman.ActivePlaylist);
 if (featuresItems.Count) {
     const started = Date.now();
-    utils.GetWaveformAsync(featuresItems[0], 800).then(w => {
+    utils.GetWaveformAsyncV2(featuresItems[0], 800).then(w => {
         console.log('features: waveform points=' + w.peaks.length + ' rms=' + w.rms.length + ' finite=' + w.peaks.every(Number.isFinite) + ' ms=' + (Date.now() - started));
     }, err => console.log('features: waveform error ' + err.message));
+    let parts = 0;
+    utils.GetWaveformAsync(featuresItems[0], 300, 0, 0.5, (values, from) => { if (values instanceof Float32Array && from >= 0) parts++; })
+        .then(w => console.log('features: jsplitter points=' + w.length + ' float32=' + (w instanceof Float32Array) + ' finite=' + w.every(Number.isFinite) + ' progress=' + (parts > 0)),
+            err => console.log('features: jsplitter error ' + err.message));
 } else console.log('features: waveform error no tracks in the active playlist');
 setTimeout(() => {
     console.log('features: run=' + fb.RunMainMenuCommand('View/JS Panel/Panel commands/' + window.Name + '/Features command'));

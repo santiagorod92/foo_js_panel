@@ -352,18 +352,48 @@ TEST("fb: RegisterMainMenuCommand keeps the panel's commands for the main menu, 
     CHECK_EQ((int)(menu_command_guid("Panel", 1)[7] >> 4), 5);
 }
 
-TEST("utils: GetWaveformAsync resolves peaks and RMS per point, rejects a file the host can't decode") {
+TEST("utils: GetWaveformAsync resolves a Float32Array of averaged peaks as JSplitter does, V2 peaks and RMS") {
     t::FakeHost host;
     host.libraryTracks = { t::track("/a.flac"), t::track("/missing.flac") };
     JsEngine e(host);
     CHECK(e.load("const lib = fb.GetLibraryItems();"
-                 "utils.GetWaveformAsync(lib.Item(0), 4).then(w => console.log('wave', w.peaks.length, w.peaks[0], w.rms[3]));"
+                 "utils.GetWaveformAsync(lib.Item(0)).then(w => console.log('v1', w instanceof Float32Array, w.length, w[0]));"
+                 "utils.GetWaveformAsyncV2(lib.Item(0), 4).then(w => console.log('v2', w.peaks instanceof Float32Array, w.peaks.length, w.peaks[0], w.rms[3]));"
                  "utils.GetWaveformAsync(lib.Item(1)).catch(err => console.log('err', err.message));", "/s/main.js"));
-    CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("wave 4 0.5 0.25")) != host.console_lines.end());
-    CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("err can't open the file")) != host.console_lines.end());
-    CHECK_EQ(host.waveformPoints, 1000);
-    JsEngine bad(host);
-    CHECK(!bad.load("utils.GetWaveformAsync(fb.GetLibraryItems().Item(0), 0);", "/s/main.js"));
+    const auto logged = [&](const std::string& line) {
+        return std::find(host.console_lines.begin(), host.console_lines.end(), line) != host.console_lines.end();
+    };
+    CHECK(logged("v1 true 2048 0.375"));
+    CHECK(logged("v2 true 4 0.5 0.25"));
+    CHECK(logged("err can't open the file"));
+    for (const char* bad : { "utils.GetWaveformAsync(fb.GetLibraryItems().Item(0), 0);",
+                             "utils.GetWaveformAsync(fb.GetLibraryItems().Item(0), 10, -1);",
+                             "utils.GetWaveformAsync(fb.GetLibraryItems().Item(0), 10, 0, Infinity);",
+                             "utils.GetWaveformAsync(fb.GetLibraryItems().Item(0), 10, 0, 0, 5);",
+                             "utils.GetWaveformAsync(null);" }) {
+        JsEngine b(host);
+        CHECK(!b.load(bad, "/s/main.js"));
+    }
+}
+
+TEST("utils: GetWaveformAsync passes the range on, reports progress and cancels when on_progress returns false") {
+    t::FakeHost host;
+    host.libraryTracks = { t::track("/a.flac") };
+    JsEngine e(host);
+    CHECK(e.load("const h = fb.GetLibraryItems().Item(0);"
+                 "utils.GetWaveformAsync(h, 10, 5, 20, (part, from) => console.log('part', part.length, from, part[0]))"
+                 ".then(w => console.log('done', w.length));", "/s/main.js"));
+    CHECK_EQ(host.waveformRequest.points, 10);
+    CHECK_EQ(host.waveformRequest.start, 5.0);
+    CHECK_EQ(host.waveformRequest.duration, 20.0);
+    CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("part 5 0 0.375")) != host.console_lines.end());
+    CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("done 10")) != host.console_lines.end());
+    JsEngine c(host);
+    CHECK(c.load("utils.GetWaveformAsyncV2(fb.GetLibraryItems().Item(0), 8, 0, 0, part => { console.log('v2part', part.peaks.length); return false; })"
+                 ".then(() => console.log('resolved'), err => console.log('rejected', err.message));", "/s/main.js"));
+    CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("v2part 4")) != host.console_lines.end());
+    CHECK(std::find(host.console_lines.begin(), host.console_lines.end(), std::string("rejected cancelled")) != host.console_lines.end());
+    CHECK(!c.failed());
 }
 
 TEST("engine: completions list an object's members (prototypes too) without running getters, and the globals") {

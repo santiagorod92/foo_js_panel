@@ -143,6 +143,7 @@ struct JsEngine::Impl {
     void flush_properties();
 
     std::map<int, std::pair<JSValue, JSValue>> promises;
+    std::map<int, JSValue> progressFns;
     int nextTask = 1;
     JSValue new_promise(int& id);
     void settle_promise(int id, JSValue value, bool ok = true);
@@ -2122,29 +2123,88 @@ JSValue nd_GetLyricsAsync(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
     return promise;
 }
 
+JSValue float32_array(JSContext* ctx, const std::vector<float>& v) {
+    JSValue buffer = JS_NewArrayBufferCopy(ctx, reinterpret_cast<const uint8_t*>(v.data()), v.size() * sizeof(float));
+    if (JS_IsException(buffer)) return buffer;
+    JSValue array = JS_NewTypedArray(ctx, 1, &buffer, JS_TYPED_ARRAY_FLOAT32);
+    JS_FreeValue(ctx, buffer);
+    return array;
+}
+
+template <bool V2>
+JSValue waveform_value(JSContext* ctx, const Waveform& w) {
+    if (!V2) return float32_array(ctx, w.average);
+    JSValue o = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, o, "peaks", float32_array(ctx, w.peaks));
+    JS_SetPropertyStr(ctx, o, "rms", float32_array(ctx, w.rms));
+    return o;
+}
+
+template <bool V2>
 JSValue utils_GetWaveformAsync(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    const char* name = V2 ? "GetWaveformAsyncV2" : "GetWaveformAsync";
     TrackPtr t = arg_track(ctx, argc, argv, 0);
     if (!t) return JS_EXCEPTION;
-    const int points = argc > 1 && !JS_IsUndefined(argv[1]) ? arg_int(ctx, argc, argv, 1) : 1000;
-    if (points < 1 || points > 65536) return JS_ThrowRangeError(ctx, "GetWaveformAsync: points must be 1 to 65536");
+    WaveformRequest req;
+    const auto given = [&](int i) { return argc > i && !JS_IsUndefined(argv[i]); };
+    if (given(1)) {
+        double points = 0;
+        if (JS_ToFloat64(ctx, &points, argv[1])) return JS_EXCEPTION;
+        if (!(points >= 1 && points <= 65536)) return JS_ThrowRangeError(ctx, "%s: points must be 1 to 65536", name);
+        req.points = (int)points;
+    }
+    for (int i : { 2, 3 }) {
+        if (!given(i)) continue;
+        double v = 0;
+        if (JS_ToFloat64(ctx, &v, argv[i])) return JS_EXCEPTION;
+        if (!std::isfinite(v) || v < 0) return JS_ThrowRangeError(ctx, "%s: %s must be a finite number of seconds, 0 or more", name, i == 2 ? "start" : "duration");
+        (i == 2 ? req.start : req.duration) = v;
+    }
+    const bool hasProgress = given(4) && !JS_IsNull(argv[4]);
+    if (hasProgress && !JS_IsFunction(ctx, argv[4])) return JS_ThrowTypeError(ctx, "%s: on_progress must be a function, null or undefined", name);
     JsEngine::Impl* e = I(ctx);
     int id = 0;
     JSValue promise = e->new_promise(id);
     if (JS_IsException(promise)) return promise;
     std::shared_ptr<bool> token = e->alive;
-    e->host.waveform(t, points, [token, e, id](Waveform w, std::string err) {
-        if (!*token) return;
-        if (!err.empty()) return reject_with(e, id, err);
-        JSContext* c = e->ctx;
-        JSValue o = JS_NewObject(c);
-        const auto array = [c](const std::vector<float>& v) {
-            JSValue a = JS_NewArray(c);
-            for (uint32_t i = 0; i < v.size(); ++i) JS_SetPropertyUint32(c, a, i, JS_NewFloat64(c, v[i]));
-            return a;
+    WaveformProgress progress;
+    if (hasProgress) {
+        e->progressFns[id] = JS_DupValue(ctx, argv[4]);
+        progress = [token, e, id](const Waveform& part, int from) {
+            if (!*token || !e->error.empty()) return false;
+            auto it = e->progressFns.find(id);
+            if (it == e->progressFns.end()) return false;
+            JSContext* c = e->ctx;
+            JSValue fn = JS_DupValue(c, it->second);
+            JSValue args[2] = { waveform_value<V2>(c, part), JS_NewInt32(c, from) };
+            JSValue r;
+            {
+                JsEngine::Impl::Budget b(*e);
+                r = JS_Call(c, fn, JS_UNDEFINED, 2, args);
+            }
+            bool keep = true;
+            if (JS_IsException(r)) {
+                e->report_exception();
+                keep = false;
+            } else {
+                keep = !(JS_IsBool(r) && !JS_ToBool(c, r));
+                JS_FreeValue(c, r);
+            }
+            for (JSValue& v : args) JS_FreeValue(c, v);
+            JS_FreeValue(c, fn);
+            e->drain_jobs();
+            return keep;
         };
-        JS_SetPropertyStr(c, o, "peaks", array(w.peaks));
-        JS_SetPropertyStr(c, o, "rms", array(w.rms));
-        e->settle_promise(id, o);
+    }
+    e->host.waveform(t, req, std::move(progress), [token, e, id](Waveform w, std::string err) {
+        if (!*token) return;
+        auto it = e->progressFns.find(id);
+        if (it != e->progressFns.end()) {
+            JS_FreeValue(e->ctx, it->second);
+            e->progressFns.erase(it);
+        }
+        if (!err.empty()) return reject_with(e, id, err);
+        e->settle_promise(id, waveform_value<V2>(e->ctx, w));
     });
     return promise;
 }
@@ -2525,7 +2585,8 @@ const JSCFunctionListEntry kUtilsFuncs[] = {
     JS_CFUNC_DEF("GetAlbumArtAsync", 3, utils_GetAlbumArtAsync),
     JS_CFUNC_DEF("GetAlbumArtV2", 3, utils_GetAlbumArtV2),
     JS_CFUNC_DEF("GetAlbumArtAsyncV2", 3, utils_GetAlbumArtAsyncV2),
-    JS_CFUNC_DEF("GetWaveformAsync", 2, utils_GetWaveformAsync),
+    JS_CFUNC_DEF("GetWaveformAsync", 2, utils_GetWaveformAsync<false>),
+    JS_CFUNC_DEF("GetWaveformAsyncV2", 2, utils_GetWaveformAsync<true>),
     JS_CFUNC_DEF("IsKeyPressed", 1, utils_IsKeyPressed),
     JS_CFUNC_DEF("CheckComponent", 2, utils_CheckComponent),
     JS_CFUNC_DEF("CheckFont", 1, utils_CheckFont),
@@ -5644,6 +5705,8 @@ void JsEngine::Impl::free_pending() {
         JS_FreeValue(ctx, p.second);
     }
     promises.clear();
+    for (auto& [id, fn] : progressFns) JS_FreeValue(ctx, fn);
+    progressFns.clear();
 }
 
 JSValue JsEngine::Impl::new_promise(int& id) {

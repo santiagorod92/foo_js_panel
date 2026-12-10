@@ -53,6 +53,11 @@ struct LyricsResult {
 };
 using LyricsDone = std::function<void(LyricsResult result, std::string error)>;
 using WaveformDone = std::function<void(Waveform waveform, std::string error)>;
+using WaveformProgress = std::function<bool(const Waveform& part, int from)>;
+struct WaveformRequest {
+    int points = 2048;
+    double start = 0, duration = 0;
+};
 
 struct TrackInfo {
     std::vector<std::pair<std::string, std::vector<std::string>>> meta;
@@ -169,7 +174,7 @@ public:
     virtual void navidrome_artist_info(const std::string&, ArtistInfoDone done) { done({}, "foo_navidrome isn't installed"); }
     virtual void navidrome_search(const std::string&, SearchDone done) { done({}, "foo_navidrome isn't installed"); }
     virtual void navidrome_lyrics(const TrackPtr&, LyricsDone done) { done({}, "foo_navidrome isn't installed"); }
-    virtual void waveform(const TrackPtr&, int, WaveformDone done) { done({}, "waveforms aren't available here"); }
+    virtual void waveform(const TrackPtr&, const WaveformRequest&, WaveformProgress, WaveformDone done) { done({}, "waveforms aren't available here"); }
     virtual TrackPtr now_playing() { return nullptr; }
     virtual Tracks library_items() { return {}; }
     virtual std::string track_path(const TrackPtr&) { return {}; }

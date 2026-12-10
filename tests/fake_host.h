@@ -196,13 +196,24 @@ struct FakeHost : jsp::JsHost {
     }
     std::map<std::string, jsp::LyricsResult> navidromeLyrics;
     int waveformPoints = 0;
-    void waveform(const jsp::TrackPtr& t, int points, jsp::WaveformDone done) override {
-        waveformPoints = points;
+    jsp::WaveformRequest waveformRequest;
+    void waveform(const jsp::TrackPtr& t, const jsp::WaveformRequest& req, jsp::WaveformProgress progress, jsp::WaveformDone done) override {
+        waveformPoints = req.points;
+        waveformRequest = req;
         if (track_path(t) == "/missing.flac") return done({}, "can't open the file");
         jsp::Waveform w;
-        for (int i = 0; i < points; ++i) {
+        for (int i = 0; i < req.points; ++i) {
             w.peaks.push_back(0.5f);
             w.rms.push_back(0.25f);
+            w.average.push_back(0.375f);
+        }
+        if (progress) {
+            jsp::Waveform head = w;
+            const int half = req.points / 2;
+            head.peaks.resize(half);
+            head.rms.resize(half);
+            head.average.resize(half);
+            if (!progress(head, 0)) return done({}, "cancelled");
         }
         done(std::move(w), "");
     }

@@ -99,10 +99,10 @@ fi
 if [ "$SCENARIO" = features ]; then
   { awk '/kWaveform = R"JS\(/{f=1;next} f&&/^\)JS";/{exit} f' "$REPO/src/core/sample_script.cpp"
     cat "$REPO/tests/scripts/features-hook.js"; } > "$REPO/tests/scripts/features.js"
-  grep -q 'GetWaveformAsync(h, points)' "$REPO/tests/scripts/features.js" || { echo "couldn't build tests/scripts/features.js" >&2; exit 1; }
+  grep -q 'GetWaveformAsyncV2(h, points)' "$REPO/tests/scripts/features.js" || { echo "couldn't build tests/scripts/features.js" >&2; exit 1; }
 fi
 FEATURES_EXPECT=('foo_js_panel .* QuickJS' 'features: docs codepage=65001 rgb=ff010203' 'features: ui visible=true'
-                 'features: waveform points=800 rms=800 finite=true' 'features: run=true' 'features: dynamic 7' 'features: typings=true')
+                 'features: waveform points=800 rms=800 finite=true' 'features: jsplitter points=300 float32=true finite=true progress=true' 'features: run=true' 'features: dynamic 7' 'features: typings=true')
 TEXTDISPLAY_EXPECT=('foo_js_panel .* QuickJS' 'textdisplay: lines=[4-9][0-9] bar=true max=[1-9]' 'textdisplay: scrolled offset=[1-9][0-9]* first=')
 ACTIVE_SKIN='cfg_var.2A7E4C11-8B3F-4D6A-9E52-1C8F3A6B0D24'
 DEFAULT_SCRIPT='cfg_var.4876F6EE-F0D3-47D7-BFA4-58D677FC9ADF'
