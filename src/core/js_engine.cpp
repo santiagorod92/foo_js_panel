@@ -3035,6 +3035,7 @@ JSValue window_ScriptInfo(JSContext* ctx, JSValueConst) {
     set_str(ctx, o, "Name", panel_name(e));
     set_str(ctx, o, "Author", e->scriptAuthor);
     set_str(ctx, o, "Version", e->scriptVersion);
+    if (!e->files.empty()) set_str(ctx, o, "Path", std::filesystem::path(e->files.front()).make_preferred().string());
     if (const std::filesystem::path dir = package_dir(e); !dir.empty()) set_str(ctx, o, "PackageId", dir.filename().string());
     return o;
 }
@@ -3126,6 +3127,7 @@ const JSCFunctionListEntry kWindowFuncs[] = {
     JS_CGETSET_DEF("MaxWidth", window_GetInt<&JsEngine::Impl::maxW>, window_SetInt<&JsEngine::Impl::maxW>),
     JS_CGETSET_DEF("MaxHeight", window_GetInt<&JsEngine::Impl::maxH>, window_SetInt<&JsEngine::Impl::maxH>),
     JS_CGETSET_DEF("ScriptInfo", window_ScriptInfo, nullptr),
+    JS_PROP_STRING_DEF("Parent", "foo_spider_monkey_panel", 0),
     JS_CGETSET_DEF("Name", window_Name, nullptr),
     JS_CFUNC_DEF("DefineScript", 2, window_DefineScript),
     JS_CFUNC_DEF("DefinePanel", 2, window_DefineScript),
@@ -4054,6 +4056,7 @@ const char* const kPrelude = R"JS(
                 return x.length - y.length;
             };
         };
+        for (const C of [DateTimeFormat, NumberFormat, Collator]) C.supportedLocalesOf = locales => [].concat(locales || []).map(String);
         globalThis.Intl = { DateTimeFormat, NumberFormat, Collator };
     }
     globalThis.FbMetadbHandleList = function (from) {
@@ -5237,7 +5240,10 @@ JSValue global_include(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
             bundled = true;
         }
     }
-    if (path.empty()) return throw_api_error(ctx, "include: can't read %s", script_relative(e, spec).c_str());
+    if (path.empty()) {
+        const std::string shown = std::filesystem::path(candidates.front()).lexically_normal().make_preferred().string();
+        return throw_api_error(ctx, "include failed:\nPath does not point to a valid file: %s", shown.c_str());
+    }
     bool always = false;
     if (argc > 1 && JS_IsObject(argv[1])) {
         JSValue v = JS_GetPropertyStr(ctx, argv[1], "always_evaluate");

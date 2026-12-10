@@ -1,7 +1,7 @@
 name	repo	commit	kind	entry	packages	sparse
 georgia-reborn	TT-ReBORN/Georgia-ReBORN	1b785b0a8285984554f91cf9d9388eb899f454a7	script	profile/georgia-reborn/scripts/Base/gr-async-loader.js	-	profile/georgia-reborn
 catrox	TheQwertiest/CaTRoX_QWR	a74727f1355fc7cc4e11f6d78596c687a3e4b8ba	fcl	layout/theme.fcl	packages	-
-library-tree	Wil-B/Library-Tree	e78b7e1d003c3507ff8ef97872cc6edc4d874ec8	package	.	-	-
+library-tree	regorxxx/Library-Tree-SMP	bdbdb84a05758de7ea8a00d7576165627e2877e2	script	library_tree.js	-	-
 biography	Wil-B/Biography	4ca106bfe48727420f0d9ffc3645b75533c6ed69	package	.	-	-
 smp-samples	TheQwertiest/foo_spider_monkey_panel	997ad85febd614d30949e85c8df2c126f58038ed	samples	component	-	component/samples,component/docs
 darkone-jsp3	Pav-Osmolski/DarkOneJSP3	ec34e8f548cb9ed45952af90431e8ef7cd65bd10	jsp3	DarkOneJSP3/jscript/*.txt	.	-

@@ -271,6 +271,20 @@ TEST("engine: include resolves relative to the script folder") {
     CHECK(missing.error().find("nope.js") != std::string::npos);
 }
 
+TEST("engine: include's error, ScriptInfo.Path and window.Parent give regorxxx's helpers their folder and host, as in SMP and JSplitter") {
+    t::FakeHost host;
+    const std::string sep(1, std::filesystem::path::preferred_separator);
+    host.files["/x/helpers/helpers_xxx.js"] =
+        "var fromError; try { include(''); } catch (e) { fromError = e.message.replace('include failed:\\nPath does not point to a valid file: ', ''); }"
+        "var fromInfo = utils.SplitFilePath(window.ScriptInfo.Path)[0];";
+    JsEngine e(host);
+    CHECK(e.load("include('helpers\\\\helpers_xxx.js'); console.log(fromError); console.log(fromInfo); console.log(window.ScriptInfo.Path, window.Parent);", "/x/main.js"));
+    const auto& lines = host.console_lines;
+    CHECK_EQ(lines[lines.size() - 3], sep + "x" + sep + "helpers" + sep);
+    CHECK_EQ(lines[lines.size() - 2], sep + "x" + sep);
+    CHECK_EQ(lines.back(), sep + "x" + sep + "main.js foo_spider_monkey_panel");
+}
+
 TEST("engine: include falls back to the component folder, as SMP's samples expect") {
     t::FakeHost host;
     host.componentPath = "/fb2k/components/";
@@ -2056,7 +2070,7 @@ TEST("SMP extras: include is relative to the including file, utils.Version, Crea
     CHECK(has_op(c, "polygon"));
 }
 
-TEST("SMP extras: new FbTitleFormat and a small Intl (DateTimeFormat, NumberFormat, numeric Collator)") {
+TEST("SMP extras: new FbTitleFormat and a small Intl (DateTimeFormat, NumberFormat, numeric Collator, supportedLocalesOf)") {
     t::FakeHost host;
     host.fields["%title%"] = "Song";
     JsEngine e(host);
@@ -2068,6 +2082,8 @@ TEST("SMP extras: new FbTitleFormat and a small Intl (DateTimeFormat, NumberForm
                  " new Intl.NumberFormat().format(1234567.5),"
                  " ['Track 10', 'track 2', 'Track 1'].sort(new Intl.Collator(undefined, {numeric: true}).compare).join('|'));", ""));
     CHECK_EQ(host.console_lines.back(), std::string("Song number 12 March 2001 March 2001 2001 1,234,567.5 Track 1|track 2|Track 10"));
+    CHECK(e.load("console.log(Intl.Collator.supportedLocalesOf(['zh-CN']).length, Intl.DateTimeFormat.supportedLocalesOf('en-GB').join(), Intl.NumberFormat.supportedLocalesOf().length);", ""));
+    CHECK_EQ(host.console_lines.back(), std::string("1 en-GB 0"));
 }
 
 TEST("selection: AcquireUiSelectionHolder sets the UI selection or tracking; GetSelection and GetSelections read it") {

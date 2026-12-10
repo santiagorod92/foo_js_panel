@@ -3,6 +3,21 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.16.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.16.0...v1.16.1) (2026-12-09)
+
+### Fixed
+- regorxxx's scripts (Library Tree SMP, Playlist Manager, World Map) found their own folder and
+  load completely: `include` throws Spider Monkey Panel's error message, which they read to know
+  where they're installed, `window.ScriptInfo.Path` gives the main script's file (as JSplitter
+  does), and `window.Parent` answers `foo_spider_monkey_panel`, so they no longer show the
+  "This script requires…" popup on every load.
+- `Intl.Collator` (and `DateTimeFormat`, `NumberFormat`) have `supportedLocalesOf`: Library Tree
+  SMP stopped while loading without it.
+
+### Changed
+- README: Library Tree points to regorxxx's maintained version and Biography to his current
+  release on Hydrogenaudio.
+
 ## [1.16.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.15.0...v1.16.0) (2026-12-09)
 
 ### Highlights

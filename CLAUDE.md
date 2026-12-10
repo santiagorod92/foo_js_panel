@@ -388,7 +388,7 @@ anything repo-specific stays in the repo's own sections.
   `DescribeScriptedCaller`), then next to the file being evaluated (`includeDirs`), then in the
   running package's `scripts/` (`package_dir`: the main script sits in `…/packages/<id>/`), then in `fb.ComponentPath` (SMP's last search path; its samples `include('docs/Flags.js')`). Paths are
   `lexically_normal`ised before reading, and `Impl::included` makes each file run once unless
-  `{ always_evaluate: true }` (CaTRoX includes shared files from several packages).
+  `{ always_evaluate: true }` (CaTRoX includes shared files from several packages). A miss throws SMP's own text (`include failed:\nPath does not point to a valid file: <first candidate, native separators>`): regorxxx's helpers call `include('')` and read their folder from it, unless `window.ScriptInfo.Path` (JSplitter's) exists, which they check first and which works on macOS too. `window.Parent` is `foo_spider_monkey_panel` because those helpers only accept SMP or JSplitter as the host (else a popup on every load); the playlist lock keeps the name `JS Panel`, so a real SMP installed alongside never takes our locks for its own.
 - **Text decoding:** `decode_text` (`js_api_util.h`) strips a UTF-8 BOM and decodes UTF-16LE/BE with
   a BOM; every text read goes through it (`Panel::read_text_file`, `native.readText` for FSO,
   `render_script`). Writes stay UTF-8 (FSO's Unicode flag is ignored), which the same reader reads
