@@ -27,6 +27,18 @@ inline std::string fs_utf8(const std::filesystem::path& p) {
     return std::string(reinterpret_cast<const char*>(s.data()), s.size());
 }
 
+inline bool same_file(const std::string& a, const std::string& b) {
+    std::error_code ec;
+    return std::filesystem::equivalent(fs_path(a), fs_path(b), ec);
+}
+
+inline bool is_under(const std::string& path, const std::string& root) {
+    if (root.empty()) return false;
+    std::error_code ec;
+    const auto rel = std::filesystem::relative(fs_path(path), fs_path(root), ec);
+    return !ec && !rel.empty() && *rel.begin() != std::filesystem::path("..");
+}
+
 inline FILE* fs_open(const std::string& utf8, const char* mode) {
 #ifdef _WIN32
     std::wstring m(mode, mode + strlen(mode));

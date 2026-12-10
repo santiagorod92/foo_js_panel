@@ -3,6 +3,31 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.17.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.16.1...v1.17.0) (2026-12-10)
+
+### Highlights
+- JS Panel has its own page in *Preferences › Display › JS Panel*, with a **Code** tab that edits
+  the Web UI template's files (Gatefold and other web themes) and every open panel's scripts,
+  including the files they `include`, right inside foobar2000.
+- Connecting an AI assistant is one click: the page's **MCP** tab copies the ready-to-paste command for
+  Claude Code, Codex, Gemini CLI, Cursor, VS Code or Claude Desktop.
+
+### Added
+- Preferences page with four tabs: **General** (reload on file changes, DPI scaling, Navidrome
+  tracks in the library), **Web UI** (choose or install a template, open its folder), **Code**
+  (pick a file, edit it, Save / Revert; JavaScript is syntax-checked before it's written, the
+  Web UI or the panels that use the file reload, line endings and BOM are kept, and the first save
+  keeps the original in `foo_js_panel/backups`) and **Diagnostics** (verbose logging, Copy
+  Diagnostics, the log file, report an issue). *View › JS Panel › Preferences...* opens it, so it's
+  reachable from the Web UI too, where right-clicking belongs to the page.
+- An **MCP** tab: turn the server on or off, see its address, the token masked with an eye button to
+  show it and *New token*, and **Copy command** for Claude Code, Codex, Gemini CLI, Cursor, VS Code
+  or Claude Desktop with the token filled in.
+
+### Fixed
+- Windows: *View › JS Panel › Web UI template...* and *Install Web UI template...* were hidden.
+- A Web UI template copied into `webview-ui` by hand is found without restarting foobar2000.
+
 ## [1.16.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.16.0...v1.16.1) (2026-12-09)
 
 ### Fixed

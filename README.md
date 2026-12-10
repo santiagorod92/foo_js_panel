@@ -138,6 +138,22 @@ Right-click it:
 settings of their own) it's the default script for every JS Panel without a `script=` in the
 layout.
 
+**Preferences › Display › JS Panel** (also *View › JS Panel › Preferences...*) gathers the settings
+and an editor:
+- **General:** reload scripts when their files change, scale scripts with the display DPI, Navidrome
+  tracks in the library.
+- **Web UI:** the template the Web UI loads (automatic = the first one installed), another folder,
+  installing one from its `.zip`, and opening its folder.
+- **Code:** edits the Web UI template's text files (HTML, CSS, JavaScript, JSON…) and every open
+  panel's script with the files it `include`s or imports, so a theme can be changed without leaving
+  foobar2000, also in the Web UI, where right-clicking belongs to the page. **Save** (⌘S on macOS;
+  on Windows the page's **Apply** saves too) checks a JavaScript file's syntax first and refuses one
+  with an error, keeps the file's line endings and BOM, and reloads the Web UI or the panels that use
+  the file; the first time a file is saved, its original is kept in `foo_js_panel/backups` in the
+  profile. **Revert** goes back to the saved text. Edits to several files are kept until they're
+  saved; closing the page with unsaved ones asks first on macOS (Windows asks through *Apply*).
+- **Diagnostics:** verbose logging, *Copy Diagnostics*, the log file and a link to report an issue.
+
 ## Works with Panels UI
 
 [Panels UI (reborn)](https://github.com/santiagorod92/foo_ui_panels) hosts a JS Panel like any
@@ -168,15 +184,17 @@ It is the same on Windows and macOS, and needs nothing else installed. For the s
 panels (layout, buttons, images), [Panels UI](https://github.com/santiagorod92/foo_ui_panels#ai-assistants-mcp)
 has its own MCP server; connect both and the assistant can work on a whole theme like Eole.
 
-1. **View › JS Panel › MCP server › Enabled.** The server listens on `http://127.0.0.1:41750/mcp`
-   (the next free port up to 41759 if that one is taken), only on this computer.
-2. **View › JS Panel › MCP server › Copy client setup** copies the URL, the token and ready-made
-   configuration for:
-   - **Claude Code:** `claude mcp add --transport http foo_js_panel http://127.0.0.1:41750/mcp --header "Authorization: Bearer <token>"`
-   - **Cursor, VS Code, Windsurf** and other clients that speak HTTP: an `mcpServers` entry with
-     `"url"` and an `Authorization` header.
-   - **Claude Desktop** and other clients that only run local commands: the same through
-     [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) (needs Node.js).
+1. **Preferences › Display › JS Panel › MCP** (or *View › JS Panel › MCP server › Enabled*): turn on
+   *MCP server for AI assistants*. The server listens on `http://127.0.0.1:41750/mcp` (the next free
+   port up to 41759 if that one is taken), only on this computer.
+2. In the same tab, pick your client and press **Copy command**: it copies the whole command or
+   configuration, token included, for **Claude Code** (`claude mcp add --transport http foo_js_panel …
+   --header "Authorization: Bearer <token>"`), **Codex** (a `[mcp_servers.foo_js_panel]` block for
+   `~/.codex/config.toml`), **Gemini CLI** (`gemini mcp add --transport http …`), **Cursor**
+   (`~/.cursor/mcp.json`), **VS Code** (`mcp.json`) and **Claude Desktop** (through
+   [`mcp-remote`](https://www.npmjs.com/package/mcp-remote), needs Node.js). The token is shown masked
+   until you press the eye button, and the preview under the list masks it too; **New token** replaces
+   it. *View › JS Panel › MCP server › Copy client setup* still copies all of them at once.
 3. Ask, for example: *"Make the panel called Browser show the playing track's cover with the title
    under it, and a progress bar at the bottom."*
 
@@ -246,7 +264,8 @@ installer.
 
 Choosing the Web UI before any template is installed shows a page with the same *Install a
 template* button. A template can also be copied by hand into `webview-ui/<name>/` (its `index.html`
-directly inside); with several, *View › JS Panel › Web UI template…* picks one. Tracks from
+directly inside); with several, *Preferences › Display › JS Panel › Web UI* (or *View › JS Panel ›
+Web UI template…*) picks one, and its **Code** tab edits the template's files. Tracks from
 foo_navidrome are part of the library (*Navidrome tracks in the library*).
 
 A template that says it needs Gatefold's component (its `gatefold.json`) gets `window.gf`; any other
@@ -506,7 +525,8 @@ class and method, `jsp:ui` too; the types are `any`, the names and parameters ar
 and a `jsconfig.json` next to it that covers the `foo_js_panel` folder. Open that folder in VS Code,
 or add `/// <reference path="…/jsp.d.ts" />` at the top of a script elsewhere, for autocompletion.
 
-**Diagnostics:** *View › JS Panel › Verbose logging* and *Copy diagnostics*. The log is
+**Diagnostics:** *View › JS Panel › Verbose logging* and *Copy diagnostics* (also in the
+Preferences page's **Diagnostics** tab). The log is
 `foo_js_panel.log` in the foobar2000 profile folder. *Copy diagnostics* also lists each panel's
 memory and its five most expensive callbacks since it loaded (calls, total, average and worst time;
 timers count together as `timers`, and time spent in a menu or dialog the script opened doesn't count),

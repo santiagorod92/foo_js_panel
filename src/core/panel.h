@@ -102,7 +102,9 @@ public:
     void drop_locations(const std::vector<std::string>& paths, const DropAction& action);
 
     static std::vector<Panel*>& live();
+    static std::vector<Panel*> using_file(const std::string& path);
     std::string menu_label() const;
+    std::string display_name();
     std::map<int, MenuCommand> menu_commands() const;
     static void broadcast(const char* name, const std::vector<Arg>& args = {});
     static void skin_message(const std::string& name, const std::string& text);

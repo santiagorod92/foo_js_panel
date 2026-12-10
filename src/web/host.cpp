@@ -470,7 +470,7 @@ std::string profile_dir() { return jsp::profile_dir(); }
 std::string templates_dir() { return join_path(profile_dir(), "webview-ui"); }
 
 std::string template_root() {
-    if (g_rootKnown) return g_root;
+    if (g_rootKnown && !g_root.empty()) return g_root;
     g_rootKnown = true;
     g_root.clear();
     const std::string chosen = script_from_stored(cfg_template.get().c_str());
@@ -478,6 +478,14 @@ std::string template_root() {
         g_root = chosen;
         return g_root;
     }
+    const std::vector<std::string> found = installed_templates();
+    if (!found.empty()) g_root = found.front();
+    return g_root;
+}
+
+std::string chosen_template() { return script_from_stored(cfg_template.get().c_str()); }
+
+std::vector<std::string> installed_templates() {
     std::error_code ec;
     std::vector<std::string> found;
     for (auto it = std::filesystem::directory_iterator(fs_path(templates_dir()), ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
@@ -487,8 +495,17 @@ std::string template_root() {
         if (has_index(dir)) found.push_back(dir);
     }
     std::sort(found.begin(), found.end());
-    if (!found.empty()) g_root = found.front();
-    return g_root;
+    return found;
+}
+
+std::vector<std::string> reload_windows_for(const std::string& path) {
+    std::vector<std::string> ids;
+    if (!active() || !is_under(path, template_root())) return ids;
+    for (WebWindow* w : windows()) {
+        w->reload();
+        ids.push_back(w->id);
+    }
+    return ids;
 }
 
 void set_template(const std::string& dir) {
@@ -498,27 +515,28 @@ void set_template(const std::string& dir) {
     for (WebWindow* w : windows()) w->reload();
 }
 
-void choose_template() {
+void choose_template(std::function<void()> done) {
     FileDialog d;
     d.kind = FileDialog::Kind::Folder;
     d.title = "Web UI template (a folder with an index.html)";
     d.defaultPath = template_root().empty() ? templates_dir() : template_root();
-    file_dialog(find_window("main"), d, [](std::vector<std::string> picked) {
+    file_dialog(find_window("main"), d, [done](std::vector<std::string> picked) {
         if (picked.empty()) return;
         if (!has_index(picked.front())) {
             popup_message::g_show(("There is no index.html in " + picked.front()).c_str(), "Web UI");
             return;
         }
         set_template(picked.front());
+        if (done) done();
     });
 }
 
-void import_template() {
+void import_template(std::function<void()> done) {
     FileDialog d;
     d.kind = FileDialog::Kind::Open;
     d.title = "Install a Web UI template (.zip)";
     d.extensions = { "zip" };
-    file_dialog(find_window("main"), d, [](std::vector<std::string> picked) {
+    file_dialog(find_window("main"), d, [done](std::vector<std::string> picked) {
         if (picked.empty()) return;
         const std::string zip = picked.front();
         const ZipFolder folder = read_zip_folder(read_file(zip), "index.html");
@@ -533,6 +551,7 @@ void import_template() {
         const std::string dir = join_path(templates_dir(), name);
         log::note("web", "template " + name + " installed from " + file_name(zip) + " (" + std::to_string(folder.files.size()) + " files)");
         set_template(dir);
+        if (done) done();
         if (!active())
             popup_message::g_show(("The template \"" + name + "\" is installed in\n" + dir +
                                    "\n\nTo use it, choose \"Web UI (JS Panel)\" as the user interface in Preferences › Display and restart foobar2000.")

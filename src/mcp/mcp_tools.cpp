@@ -83,11 +83,7 @@ std::string file_name(const std::string& path) {
 
 mcp::Result text(std::string s) { return { { mcp::Content::of_text(std::move(s)) }, false }; }
 
-std::string panel_name(Panel* p) {
-    std::string name = p->panels_ui_panel_name();
-    if (name.empty()) name = p->menu_label();
-    return name;
-}
+std::string panel_name(Panel* p) { return p->display_name(); }
 
 Json describe(Panel* p, int id) {
     const PanelInfo info = p->info();
@@ -154,28 +150,11 @@ const std::string& cached_typings() {
     return t;
 }
 
-void backup_once(Panel* p) {
-    const std::string& path = p->script_path();
-    std::string old;
-    if (path.empty() || !p->read_text_file(path, old)) return;
-    const std::string dir = profile_dir() + "foo_js_panel" + kPathSep + "backups" + kPathSep;
-    char hash[20];
-    std::snprintf(hash, sizeof hash, "%016llx", fnv1a(path));
-    const std::string target = dir + file_name(path) + "." + hash + ".orig";
-    std::error_code ec;
-    if (std::filesystem::exists(fs_path(target), ec)) return;
-    std::filesystem::create_directories(fs_path(dir), ec);
-    if (write_file(target, old)) log::info("mcp", "kept the original of " + path + " as " + target);
-}
+void backup_once(Panel* p) { keep_original(p->script_path()); }
 
 const Json kPanelArg = Json::object()
                            .set("type", Json::array().push("integer").push("string"))
                            .set("description", "Panel id or name from list_panels; may be left out when only one panel is open.");
-
-bool same_file(const std::string& a, const std::string& b) {
-    std::error_code ec;
-    return std::filesystem::equivalent(fs_path(a), fs_path(b), ec);
-}
 
 bool is_script(const std::string& path) {
     const std::string l = lower(path);
@@ -199,16 +178,13 @@ mcp::FilePolicy file_policy() {
     p.check = [](const std::string& path, const std::string& text) { return is_script(path) ? check_syntax(text, path) : std::string(); };
     p.after_write = [](const std::string& path) {
         std::string out;
-        int id = 0;
-        for (Panel* panel : Panel::live()) {
-            const auto files = panel->source_files();
-            if (std::any_of(files.begin(), files.end(), [&](const std::string& f) { return same_file(f, path); })) {
-                unsigned long long seen = 0;
-                panel->console_since(seen);
-                panel->reload();
-                out += "panel " + std::to_string(id) + " (" + panel_name(panel) + ") reloaded\n" + panel_report(panel, seen);
-            }
-            ++id;
+        const auto& all = Panel::live();
+        for (Panel* panel : Panel::using_file(path)) {
+            const auto id = std::find(all.begin(), all.end(), panel) - all.begin();
+            unsigned long long seen = 0;
+            panel->console_since(seen);
+            panel->reload();
+            out += "panel " + std::to_string(id) + " (" + panel_name(panel) + ") reloaded\n" + panel_report(panel, seen);
         }
         out += mcp_web::after_write(path);
         return out.empty() ? std::string("no open panel or Web UI window uses this file\n") : out;
@@ -407,8 +383,10 @@ std::string mcp_status() {
     return "listening on http://127.0.0.1:" + std::to_string(listener().port()) + "/mcp";
 }
 
-std::string mcp_setup_text() {
-    return mcp::setup_text("foo_js_panel", "http://127.0.0.1:" + std::to_string(listener().port()) + "/mcp", token());
-}
+std::string mcp_url() { return "http://127.0.0.1:" + std::to_string(listener().running() ? listener().port() : kFirstPort) + "/mcp"; }
+
+std::string mcp_token() { return token(); }
+
+std::string mcp_setup_text() { return mcp::setup_text("foo_js_panel", mcp_url(), token()); }
 
 }

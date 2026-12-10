@@ -19,7 +19,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/toolchain.sh
 MODE="${1:-host}"
-SRC=(tests/*.cpp src/core/js_engine.cpp src/core/image_ops.cpp src/core/audio_meters.cpp src/core/waveform.cpp src/core/ui_module.cpp src/core/packages.cpp src/core/editor_console.cpp src/core/sample_script.cpp src/core/theme_patches.cpp src/core/js_highlight.cpp src/core/log.cpp src/core/diagnostics.cpp src/web/bridge.cpp "$PANELS_UI_SRC/mcp/json.cpp")
+SRC=(tests/*.cpp src/core/js_engine.cpp src/core/image_ops.cpp src/core/audio_meters.cpp src/core/waveform.cpp src/core/ui_module.cpp src/core/packages.cpp src/core/editor_console.cpp src/core/prefs_model.cpp src/core/sample_script.cpp src/core/theme_patches.cpp src/core/js_highlight.cpp src/core/log.cpp src/core/diagnostics.cpp src/web/bridge.cpp "$PANELS_UI_SRC/mcp/json.cpp" "$PANELS_UI_SRC/mcp/mcp.cpp")
 QJS=(third_party/quickjs/dtoa.c third_party/quickjs/libregexp.c third_party/quickjs/libunicode.c third_party/quickjs/quickjs.c third_party/miniz/miniz.c)
 INC=(-I"$PWD/src" -I"$PANELS_UI_SRC" -I"$PWD/third_party/quickjs" -I"$PWD/third_party/miniz")
 [ -f "$PANELS_UI_SRC/gfx/canvas.h" ] || { echo "no $PANELS_UI_SRC/gfx/canvas.h (clone foo_ui_panels next to this repo, or set PANELS_UI_SRC)" >&2; exit 1; }

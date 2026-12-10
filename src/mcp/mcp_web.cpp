@@ -62,13 +62,6 @@ std::string section(const std::string& doc, const std::string& heading) {
     return doc.substr(start, end == std::string::npos ? std::string::npos : end - start);
 }
 
-bool is_under(const std::string& path, const std::string& root) {
-    if (root.empty()) return false;
-    std::error_code ec;
-    const auto rel = std::filesystem::relative(fs_path(path), fs_path(root), ec);
-    return !ec && !rel.empty() && *rel.begin() != std::filesystem::path("..");
-}
-
 using Finish = std::function<void(mcp::Result)>;
 using Start = std::function<void(const Json&, Finish)>;
 
@@ -117,12 +110,8 @@ mcp::Tool waiting(std::string name, std::string description, Json schema, Start 
 std::string template_dir() { return web::template_root(); }
 
 std::string after_write(const std::string& path) {
-    if (!web::active() || !is_under(path, web::template_root())) return {};
     std::string out;
-    for (WebWindow* w : web::windows()) {
-        w->reload();
-        out += "web window " + w->id + " reloaded\n";
-    }
+    for (const std::string& id : web::reload_windows_for(path)) out += "web window " + id + " reloaded\n";
     return out;
 }
 

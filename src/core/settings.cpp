@@ -28,6 +28,7 @@ constexpr GUID kTypingsCmdGuid = { 0x8B41D2E7, 0x3F06, 0x4C9A, { 0xB7, 0x5E, 0x1
 constexpr GUID kMcpGroupGuid = { 0x47A2C9E5, 0x1B86, 0x4D3F, { 0x8E, 0x07, 0x92, 0x6C, 0xF1, 0x3A, 0x58, 0xB4 } };
 constexpr GUID kWebTemplateCmdGuid = { 0x5F81C3A6, 0x2E47, 0x4D19, { 0x9B, 0x6A, 0x83, 0x0D, 0xF4, 0x27, 0xC5, 0x1E } };
 constexpr GUID kWebImportCmdGuid = { 0x1C94E7B2, 0x8A35, 0x4F60, { 0xA7, 0x2D, 0x5E, 0x19, 0xB3, 0x06, 0xC8, 0x4F } };
+constexpr GUID kPrefsCmdGuid = { 0x2A6E4F91, 0xC7B3, 0x4D08, { 0x9E, 0x52, 0x1F, 0x8D, 0x63, 0xA0, 0xB7, 0x4C } };
 constexpr GUID kDefaultScriptGuid = { 0x4876F6EE, 0xF0D3, 0x47D7, { 0xBF, 0xA4, 0x58, 0xD6, 0x77, 0xFC, 0x9A, 0xDF } };
 
 cfg_bool cfg_verbose(kVerboseGuid, false);
@@ -209,20 +210,21 @@ void write_typings() {
 
 class JsPanelMenu : public mainmenu_commands {
 public:
-    enum { kVerbose, kNavidromeLibrary, kHotReload, kScaleDpi, kCopyDiagnostics, kTypings, kWebTemplate, kWebImport, kCount };
+    enum { kPrefs, kVerbose, kNavidromeLibrary, kHotReload, kScaleDpi, kCopyDiagnostics, kTypings, kWebTemplate, kWebImport, kCount };
     t_uint32 get_command_count() override { return kCount; }
     GUID get_command(t_uint32 i) override {
-        return i == kVerbose ? kVerboseCmdGuid : i == kNavidromeLibrary ? kNavidromeLibraryCmdGuid : i == kHotReload ? kHotReloadCmdGuid
+        return i == kPrefs ? kPrefsCmdGuid : i == kVerbose ? kVerboseCmdGuid : i == kNavidromeLibrary ? kNavidromeLibraryCmdGuid : i == kHotReload ? kHotReloadCmdGuid
              : i == kScaleDpi ? kScaleDpiCmdGuid : i == kTypings ? kTypingsCmdGuid : i == kWebTemplate ? kWebTemplateCmdGuid : i == kWebImport ? kWebImportCmdGuid : kCopyDiagCmdGuid;
     }
     void get_name(t_uint32 i, pfc::string_base& out) override {
-        out = i == kVerbose ? "Verbose logging" : i == kNavidromeLibrary ? "Navidrome tracks in the library"
+        out = i == kPrefs ? "Preferences..." : i == kVerbose ? "Verbose logging" : i == kNavidromeLibrary ? "Navidrome tracks in the library"
             : i == kHotReload ? "Reload scripts when their files change"
             : i == kScaleDpi ? "Scale scripts with the display DPI" : i == kTypings ? "Write API typings for code editors"
             : i == kWebTemplate ? "Web UI template..." : i == kWebImport ? "Install Web UI template..." : "Copy diagnostics";
     }
     bool get_description(t_uint32 i, pfc::string_base& out) override {
-        out = i == kVerbose ? "Write INFO lines to foo_js_panel.log in the profile folder."
+        out = i == kPrefs ? "Open JS Panel's page in Preferences: settings, the Web UI template, and an editor for the template's and the open panels' files."
+            : i == kVerbose ? "Write INFO lines to foo_js_panel.log in the profile folder."
             : i == kNavidromeLibrary ? "Scripts see foo_navidrome's tracks in fb.GetLibraryItems(), next to the Media Library (applies on restart)."
             : i == kHotReload ? "A panel reloads when its script or a file it includes is saved, from any editor."
             : i == kScaleDpi ? "window.DPI and the AppliedDPI registry value report the display's DPI instead of 96, so scripts that scale by them (JScript Panel 3) size their fonts for the display."
@@ -234,9 +236,6 @@ public:
     }
     GUID get_parent() override { return kMenuGroupGuid; }
     bool get_display(t_uint32 i, pfc::string_base& text, t_uint32& flags) override {
-#ifdef _WIN32
-        if (i == kWebTemplate || i == kWebImport) return false;
-#endif
         get_name(i, text);
         flags = (i == kVerbose && verbose_logging()) || (i == kNavidromeLibrary && navidrome_in_library()) || (i == kHotReload && hot_reload()) ||
                         (i == kScaleDpi && scale_dpi())
@@ -244,21 +243,24 @@ public:
         return true;
     }
     void execute(t_uint32 i, service_ptr_t<service_base>) override {
+        if (i == kPrefs) {
+            show_preferences();
+            return;
+        }
         if (i == kVerbose) {
             set_verbose_logging(!verbose_logging());
             return;
         }
         if (i == kNavidromeLibrary) {
-            cfg_navidrome_library = !cfg_navidrome_library.get();
+            set_navidrome_in_library(!navidrome_in_library());
             return;
         }
         if (i == kHotReload) {
-            cfg_hot_reload = !cfg_hot_reload.get();
+            set_hot_reload(!hot_reload());
             return;
         }
         if (i == kScaleDpi) {
-            cfg_scale_dpi = !cfg_scale_dpi.get();
-            for (Panel* p : Panel::live()) p->reload_script();
+            set_scale_dpi(!scale_dpi());
             return;
         }
         if (i == kTypings) {
@@ -288,9 +290,19 @@ bool verbose_logging() { return cfg_verbose.get(); }
 
 bool navidrome_in_library() { return cfg_navidrome_library.get(); }
 
+void set_navidrome_in_library(bool on) { cfg_navidrome_library = on; }
+
 bool hot_reload() { return cfg_hot_reload.get(); }
 
+void set_hot_reload(bool on) { cfg_hot_reload = on; }
+
 bool scale_dpi() { return cfg_scale_dpi.get(); }
+
+void set_scale_dpi(bool on) {
+    if (cfg_scale_dpi.get() == on) return;
+    cfg_scale_dpi = on;
+    for (Panel* p : Panel::live()) p->reload_script();
+}
 
 std::string profile_dir() {
     std::string p = filesystem::g_get_native_path(core_api::get_profile_path()).c_str();
@@ -305,6 +317,18 @@ std::string script_from_stored(const std::string& stored) { return expand_portab
 std::string default_script() { return script_from_stored(cfg_default_script.get().c_str()); }
 
 void set_default_script(const std::string& path) { cfg_default_script = stored_script_path(path).c_str(); }
+
+void keep_original(const std::string& path) {
+    std::error_code ec;
+    if (path.empty() || !std::filesystem::is_regular_file(fs_path(path), ec)) return;
+    const std::string dir = profile_dir() + "foo_js_panel" + kPathSep + "backups" + kPathSep;
+    char hash[20];
+    std::snprintf(hash, sizeof hash, "%016llx", fnv1a(path));
+    const std::string target = dir + fs_utf8(fs_path(path).filename()) + "." + hash + ".orig";
+    if (std::filesystem::exists(fs_path(target), ec)) return;
+    std::filesystem::create_directories(fs_path(dir), ec);
+    if (write_file(target, read_file(path))) log::info("settings", "kept the original of " + path + " as " + target);
+}
 
 void set_verbose_logging(bool on) {
     cfg_verbose = on;

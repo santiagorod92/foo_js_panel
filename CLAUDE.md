@@ -46,12 +46,14 @@ anything repo-specific stays in the repo's own sections.
   server's search) and `biography` (`artist_info`), and JS Panel's `navidrome` script object.
   `navidrome_lyrics_api` feeds Panels UI's `lyrics_panel` and JS Panel's `navidrome.GetLyricsAsync`.
 - **Shared source:** foo_js_panel compiles foo_ui_panels' `src/gfx/canvas.h` and its backends
-  (`src/platform/win/gdi_canvas.*`, `src/platform/mac/mac_canvas.*`) and `src/mcp/` from the
-  sibling checkout (`PANELS_UI_SRC`); its CI checks foo_ui_panels out next to it. A change to those
+  (`src/platform/win/gdi_canvas.*`, `src/platform/mac/mac_canvas.*`), `src/mcp/` and the Windows
+  preferences page's dark mode (`src/platform/win/dark_mode.*`) from the sibling checkout (`PANELS_UI_SRC`); its CI checks foo_ui_panels out next to it. A change to those
   files is built in both repos in the same round, and foo_ui_panels is pushed first.
 - **MCP servers:** foo_ui_panels (skins, port 41760+) and foo_js_panel (panel scripts, port 41750+)
   each serve MCP on 127.0.0.1, off by default, a Bearer token on every request, *View › <component>
-  › MCP server*. The SDK-free core is foo_ui_panels' `src/mcp/` (`pui::mcp`: JSON, HTTP, JSON-RPC,
+  › MCP server* and the Preferences page's MCP tab (token masked behind an eye button, *Copy command*
+  per client from `client_setups`: Claude Code, Codex, Gemini CLI, Cursor, VS Code, Claude Desktop).
+  The SDK-free core is foo_ui_panels' `src/mcp/` (`pui::mcp`: JSON, HTTP, JSON-RPC,
   listener, PNG, `on_thread`, the file tools with per-component roots, check and after-write hooks),
   tested in foo_ui_panels' `tests/test_mcp.cpp`; each component only adds its tools and lifecycle.
   `scripts/mcp-check.sh` (curl) in each repo drives every tool in a real foobar2000.
@@ -641,6 +643,18 @@ anything repo-specific stays in the repo's own sections.
   `storage.write` to `themes/<version>.new/`, then calls `gf/theme.activate`: the host copies that folder over the
   template with `install_folder(…, keepOld)` (previous one = `.<name>.old`) and reloads; `gf/theme.rollback` swaps the
   two. `capabilities` stays empty, so it never tries `component.update` (Gatefold's Windows DLL).
+- **Preferences page:** *Display › JS Panel* (`prefs_page_guid`, opened by *View › JS Panel › Preferences...*),
+  shaped like Panels UI's: an SDK-free `PrefsModel` (`prefs_model.cpp`, tested in `tests/test_prefs_model.cpp`) over a
+  `PrefsBackend` (`prefs_store.cpp`: the `cfg_var`s, `web::` templates, `Panel::live()` files), and a native page per
+  platform (`win_preferences.cpp` with Panels UI's `dark_mode.cpp`, `mac_preferences.mm`). Windows applies through the
+  page's Apply; macOS commits each control at once (no Apply button), so the Code tab's unsaved edits are asked about
+  on `NSWindowWillCloseNotification` (the host doesn't send `viewWillDisappear` when the window closes). The Code tab
+  lists the Web UI template's text files (`template_files`: hidden folders and `node_modules` skipped, 1000 files, depth 8)
+  and each live panel's `source_files()`; edits are kept per file until saved, normalised to LF in the editor and written
+  back with the file's own line endings and UTF-8 BOM, `.js`/`.mjs` refused on a `check_syntax` error. A save goes
+  through `keep_original` (the same `backups/<name>.<fnv1a>.orig` the MCP keeps) and reloads `Panel::using_file` plus
+  `web::reload_windows_for`, the MCP's `after_write` path. `web::template_root` only caches a found template, so one
+  copied in by hand appears without a restart.
 - **Hardening:** 5 s budget per call (interrupt handler), 512 MB runtime memory, 1 MB stack. A
   script error stops the script (timers killed) and the panel paints the error + stack, like SMP.
 - **Windowless panels** (`windowless.cpp`, see Shared conventions › Windowless panels):
@@ -745,6 +759,8 @@ anything repo-specific stays in the repo's own sections.
   `src/platform/win/win_web.cpp` host it, `tests/webui/` is the test template (`make mac-vm-webui`, `win11-arm-webui`).
 - `src/mcp/mcp_tools.{h,cpp}` — the MCP tools over `Panel`, settings and lifecycle; its `mcp/mcp.h` and
   `mcp/mcp_files.h` includes are foo_ui_panels' `src/mcp/` (the shared core, through `PANELS_UI_SRC`).
+- `src/core/prefs_model.{h,cpp}` + `prefs_store.{h,cpp}` — the Preferences page's model and its fb2k backend;
+  `src/platform/win/win_preferences.cpp`, `src/platform/mac/mac_preferences.mm` draw it.
 - `src/core/ui_module.{h,cpp}` — the `jsp:ui` module source. `src/core/packages.{h,cpp}` — package zip read/install/zip,
   tested in `tests/test_packages.cpp`. `src/core/bundled_js.h` — the embedded files (`build*/generated/bundled_js.cpp`).
 - `tools/fcl_extract.py` + `scripts/theme-check.sh` (`make theme-check`) — pull every Spider

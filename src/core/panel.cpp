@@ -452,6 +452,20 @@ std::vector<Panel*>& Panel::live() {
     return panels;
 }
 
+std::vector<Panel*> Panel::using_file(const std::string& path) {
+    std::vector<Panel*> out;
+    for (Panel* p : live()) {
+        const auto files = p->source_files();
+        if (std::any_of(files.begin(), files.end(), [&](const std::string& f) { return same_file(f, path); })) out.push_back(p);
+    }
+    return out;
+}
+
+std::string Panel::display_name() {
+    std::string name = panels_ui_panel_name();
+    return name.empty() ? menu_label() : name;
+}
+
 std::string Panel::menu_label() const { return m_engine ? m_engine->name() : std::string(); }
 
 std::map<int, MenuCommand> Panel::menu_commands() const { return m_engine ? m_engine->menu_commands() : std::map<int, MenuCommand>(); }
