@@ -520,7 +520,7 @@ JSP_WEB_API(register_config) {
                 continue;
             }
             Json r = Json::object().set("path", path).set("success", true).set("playCount", std::atoll(stat(h, "[%play_count%]").c_str())).set("inLibrary", lm->is_item_in_library(h) || in_navidrome_library(h));
-            for (const auto& [key, tf] : { std::pair{ "firstPlayed", "[%first_played%]" }, std::pair{ "lastPlayed", "[%last_played%]" }, std::pair{ "added", "[%added%]" } })
+            for (const auto& [key, tf] : { std::pair{ "firstPlayed", "[%first_played%]" }, std::pair{ "lastPlayed", "[%last_played%]" }, std::pair{ "added", "[%added%]" }, std::pair{ "lastModified", "[%last_modified%]" } })
                 if (const std::string v = stat(h, tf); !v.empty()) r.set(key, v);
             const long long rating = std::atoll(stat(h, "[%rating%]").c_str());
             if (rating >= 1 && rating <= 5) r.set("rating", rating);

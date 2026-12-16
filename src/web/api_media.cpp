@@ -1,5 +1,7 @@
 #include "web/host.h"
 #include "core/fs_util.h"
+#include "core/log.h"
+#include "core/navidrome_rating_api.h"
 #include "core/panel.h"
 #include "core/platform.h"
 #include "mcp/mcp.h"
@@ -62,6 +64,15 @@ void write_tags(const metadb_handle_ptr& h, const Json& tags, std::function<void
         std::string name = k;
         for (char& ch : name) ch = (char)std::toupper((unsigned char)ch);
         set[name] = vals;
+    }
+    if (auto it = set.find("RATING"); it != set.end()) {
+        navidrome::navidrome_rating_api::ptr rating;
+        service_enum_t<navidrome::navidrome_rating_api> e;
+        if (e.next(rating) && rating->is_navidrome_track(h)) {
+            rating->set_rating_async(h, it->second.empty() ? 0 : std::atoi(it->second.front().c_str()));
+            set.erase(it);
+            if (set.empty() && !replayGain.is_object()) return done(0);
+        }
     }
     metadb_handle_list l;
     l.add_item(h);
@@ -883,7 +894,15 @@ JSP_WEB_API(register_gf_media) {
         const bool b64 = c.str("encoding") == "base64";
         std::thread([req, b64, reply] {
             abort_callback_impl abort;
+            const double started = now_ms();
             const HttpResponse r = http_fetch(req, abort);
+            if (const double ms = now_ms() - started; ms >= 250) {
+                const std::size_t host = req.url.find("://") + 3, end = req.url.find_first_of("/?#", host);
+                std::string cache = "no cache headers";
+                for (const auto& [k, v] : r.headers)
+                    if (lower(k) == "cache-control") cache = "cache-control: " + v;
+                log::info("web", "net.fetch " + req.url.substr(host, end - host) + " answered " + std::to_string(r.status) + " in " + std::to_string((long long)ms) + " ms (" + cache + ")");
+            }
             if (!r.error.empty()) return reply(error_envelope("NETWORK", r.error));
             Json h = Json::object();
             for (const auto& [k, v] : r.headers) h.set(lower(k), v);
