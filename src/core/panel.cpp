@@ -1,6 +1,7 @@
 #include "panel.h"
 #include "bundled_js.h"
 #include "fs_util.h"
+#include "http_cache.h"
 #include "js_api_util.h"
 #include "js_panel_api.h"
 #include "log.h"
@@ -17,6 +18,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <thread>
 #include <unordered_set>
@@ -309,7 +311,14 @@ constexpr const char* kResponseHeaders[] = {
     "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset", "access-control-allow-origin",
 };
 
-HttpResponse run_http(const HttpRequest& r, abort_callback& abort) {
+HttpCache& http_cache() {
+    static HttpCache cache(fs_utf8(fs_path(profile_dir()) / "foo_js_panel" / "cache" / "http"));
+    return cache;
+}
+
+double unix_now() { return (double)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
+
+HttpResponse run_http_uncached(const HttpRequest& r, abort_callback& abort) {
     HttpResponse out;
     try {
         const bool post = r.method == "POST";
@@ -346,6 +355,14 @@ HttpResponse run_http(const HttpRequest& r, abort_callback& abort) {
     } catch (const std::exception& e) {
         out.error = e.what();
     }
+    return out;
+}
+
+HttpResponse run_http(const HttpRequest& r, abort_callback& abort) {
+    HttpResponse out;
+    if (http_cache().get(r, unix_now(), out)) return out;
+    out = run_http_uncached(r, abort);
+    http_cache().put(r, out, unix_now());
     return out;
 }
 
@@ -708,6 +725,7 @@ void Panel::resize(int w, int h) {
 
 void Panel::mouse(Mouse kind, int x, int y, unsigned mask) {
     if (!m_engine) return;
+    if (kind == Mouse::LeftUp && m_engine->failed()) return edit_script();
     const bool handled = m_engine->mouse(kind, x, y, mask);
     if (kind == Mouse::RightUp && !handled) context_menu(x, y);
 }
@@ -875,11 +893,23 @@ bool Panel::snapshot(pui::gfx::Pixels& out) {
 }
 
 void Panel::edit_script() {
-    const std::string title = "JS Panel — " + (m_path.empty() ? std::string("built-in sample (saved as a new file on apply)") : m_path);
-    const int line = m_engine && m_engine->failed() ? error_line(m_engine->error(), m_path.empty() ? "<sample>" : m_path) : 0;
-    m_surface.open_editor(title, current_source(),
-                          { [this](const std::string& src) { return apply_source(src); },
-                            [this](const std::string& src) { return check_syntax(src, m_path.empty() ? "script.js" : m_path); }, line,
+    const std::string main = m_path.empty() ? "<sample>" : m_path;
+    const ErrorLocation at = m_engine && m_engine->failed() ? error_location(m_engine->error(), main, m_engine->source_files()) : ErrorLocation{ main, 0 };
+    std::string included;
+    const bool other = at.file != main && read_text_file(at.file, included);
+    const std::string file = other ? at.file : m_path;
+    const std::string title = "JS Panel — " + (file.empty() ? std::string("built-in sample (saved as a new file on apply)") : file);
+    auto apply = [this, other, file](const std::string& src) {
+        if (!other) return apply_source(src);
+        if (!write_file(file, src)) return "Couldn't write " + label(file);
+        log::info("js", "script saved: " + file);
+        reload();
+        if (m_engine && m_engine->failed()) return "Applied, the script stopped: " + m_engine->error().substr(0, m_engine->error().find('\n'));
+        return std::string("Applied");
+    };
+    log::info("js", "editor: " + (file.empty() ? std::string("built-in sample") : label(file)) + (at.line ? " at line " + std::to_string(at.line) : std::string()));
+    m_surface.open_editor(title, other ? included : current_source(),
+                          { apply, [file](const std::string& src) { return check_syntax(src, file.empty() ? "script.js" : file); }, at.line,
                             [this](const std::string& code) { return m_engine ? m_engine->evaluate(code) : std::string("no script is running"); },
                             [this](const std::string& code) { return evaluate(code); },
                             [this]() { return console_since(m_editorSeen); },
@@ -1157,9 +1187,31 @@ void Panel::navidrome_lyrics(const TrackPtr& t, LyricsDone done) {
     }).detach();
 }
 
+WaveformCache& waveform_cache() {
+    static WaveformCache cache(fs_utf8(fs_path(profile_dir()) / "foo_js_panel" / "cache" / "waveforms"));
+    return cache;
+}
+
+std::string waveform_key(const metadb_handle_ptr& h, int points, double start, double duration) {
+    const t_filestats st = h->get_filestats();
+    char tail[160];
+    std::snprintf(tail, sizeof tail, "|%u|%llu|%llu|%d|%.3f|%.3f", h->get_subsong_index(), (unsigned long long)st.m_size,
+                  (unsigned long long)st.m_timestamp, points, start, duration);
+    return std::string(h->get_path()) + tail;
+}
+
 void Panel::waveform(const TrackPtr& t, const WaveformRequest& req, WaveformProgress progress, WaveformDone done) {
     const metadb_handle_ptr h = handle_of(t);
     if (h.is_empty()) return done({}, "not a track");
+    const std::string key = waveform_key(h, req.points, req.start, req.duration);
+    auto hit = std::make_shared<CachedWaveform>();
+    if (waveform_cache().get(key, *hit)) {
+        auto abort = m_abort;
+        fb2k::inMainThread([abort, hit, done = std::move(done)]() {
+            if (!abort->is_aborting()) done(std::move(hit->wave), "");
+        });
+        return;
+    }
     const double length = h->get_length();
     if (req.duration <= 0 && !(length > 0)) return done({}, "the track's length is unknown, so a duration is needed");
     if (length > 0 && req.start >= length) return done(WaveformBuilder(req.points, 0).finish(), "");
@@ -1171,9 +1223,10 @@ void Panel::waveform(const TrackPtr& t, const WaveformRequest& req, WaveformProg
     auto abort = m_abort;
     auto cancelled = std::make_shared<std::atomic<bool>>(false);
     const std::string who = label(m_path);
-    std::thread([path, subsong, span, start, points, abort, cancelled, who, progress = std::move(progress), done = std::move(done)]() mutable {
+    std::thread([path, subsong, span, start, points, key, abort, cancelled, who, progress = std::move(progress), done = std::move(done)]() mutable {
         WaveformBuilder builder(points, span);
         std::string error;
+        unsigned lastRate = 0, lastChannels = 0;
         try {
             input_decoder::ptr decoder;
             input_entry::g_open_for_decoding(decoder, nullptr, path.c_str(), *abort);
@@ -1191,6 +1244,8 @@ void Panel::waveform(const TrackPtr& t, const WaveformRequest& req, WaveformProg
             while (!*cancelled && decoder->run(chunk, *abort)) {
                 const unsigned channels = chunk.get_channels(), rate = chunk.get_sample_rate();
                 const std::size_t frames = chunk.get_sample_count();
+                lastRate = rate;
+                lastChannels = channels;
                 if (!limit) {
                     limit = std::max<std::uint64_t>(1, (std::uint64_t)std::llround(span * rate));
                     skipFrames = (std::uint64_t)std::llround(skip * rate);
@@ -1224,6 +1279,7 @@ void Panel::waveform(const TrackPtr& t, const WaveformRequest& req, WaveformProg
         if (abort->is_aborting()) return;
         if (!error.empty()) log::warn("js", "[" + who + "] waveform: " + error);
         auto result = std::make_shared<Waveform>(error.empty() ? builder.finish() : Waveform());
+        if (error.empty() && !*cancelled) waveform_cache().put(key, CachedWaveform{ *result, span, lastRate, lastChannels });
         fb2k::inMainThread([abort, cancelled, result, error, done = std::move(done)]() {
             if (abort->is_aborting()) return;
             if (*cancelled) done({}, "cancelled");

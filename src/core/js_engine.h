@@ -423,6 +423,11 @@ struct TextPos {
 TextPos text_pos(const std::string& utf8, std::size_t byteOffset);
 std::string editor_status(const TextPos& pos, const std::string& syntaxError, const std::string& applied);
 int error_line(const std::string& message, const std::string& file);
+struct ErrorLocation {
+    std::string file;
+    int line = 0;
+};
+ErrorLocation error_location(const std::string& message, const std::string& mainFile, const std::vector<std::string>& files);
 std::size_t line_start(const std::string& utf8, int line);
 
 }

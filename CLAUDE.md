@@ -655,7 +655,33 @@ anything repo-specific stays in the repo's own sections.
   Gatefold's own updater (`updater.js` `installOwn`) checks the release's SHA-256 in the page, writes it with
   `storage.write` to `themes/<version>.new/`, then calls `gf/theme.activate`: the host copies that folder over the
   template with `install_folder(…, keepOld)` (previous one = `.<name>.old`) and reloads; `gf/theme.rollback` swaps the
-  two. `capabilities` stays empty, so it never tries `component.update` (Gatefold's Windows DLL).
+  two. On macOS `WebWindow::reload` clears WebKit's memory and disk cache first: WebKit reuses a `<link rel="modulepreload">` script
+  from its memory cache across navigations even with `no-cache`/`no-store`, so Gatefold (which preloads all its modules)
+  ran the old version after an update until a restart; WebView2 revalidates them. `capabilities` is only `rgWrite` (`tags.write` takes `replayGain` / `clearReplayGain`, written through
+  `file_info::set_replaygain`, since foobar2000 keeps ReplayGain out of the meta fields), so it never tries
+  `component.update` (Gatefold's Windows DLL). On macOS the bridge script sets `ctrlKey` on key and mouse
+  events with `metaKey` (capture listeners), so Windows-minded templates take ⌘ as Ctrl.
+- **Web Panel:** the template as a layout element (`kWebPanelGuid`, named "Web Panel": Panels UI finds a hosted
+  element by a case-insensitive *contains* match, so a name with "JS Panel" in it would capture
+  `$panel(…,JS Panel,…)`). `MacWebPanel` / `WinWebPanel` subclass the window classes with the window calls as
+  no-ops, `panel = true` (`window.getMode` answers `panel`), ids `panel-N`; on macOS `forget` tolerates a panel
+  already gone after `shutdown_all`, which never closes a panel's host `NSWindow`. `make mac-vm-webpanel` /
+  `win11-arm-webpanel` host one next to a JS Panel (`tests/skins/panels-ui-webpanel`, `tests/webui-panel`).
+- **Template hot reload:** `host.cpp`'s `watch_template` (a 1 s `fb2k::registerTimer` while the host runs, only
+  with *Reload scripts when their files change*) stamps the template's `template_files` (path, size, mtime) and
+  reloads every web window on a change; a write through the MCP or Preferences resets the stamp, so it isn't
+  reloaded twice.
+- **Caches:** `WaveformCache` (`waveform.cpp`: LRU in memory + `<profile>/foo_js_panel/cache/waveforms/<fnv>.wave`,
+  2000 files, key = path, subsong, size, mtime, points, range) serves `Panel::waveform` and the Web UI's waveform
+  calls. `HttpCache` (`http_cache.cpp`: 32 MB in memory + `cache/http/<fnv>.http`, 1000 files, 8 MB per entry)
+  wraps `Panel::run_http`: only GETs with no body and no auth/cookie/cache/conditional headers, only 200s without
+  `set-cookie`, fresh for `max-age` − `Age` or `Expires` − `Date` (`no-store`/`no-cache`/`Vary: *` = never). Both
+  write through a temp file + rename and prune the oldest files by mtime (a hit touches the file).
+- **Web call timings:** `dispatch` adds every call (not the `__` ones) to `web::call_timings()`, which Copy
+  Diagnostics lists as "Web UI calls (slowest in total)", top 10.
+- **Error click:** a left click on a failed panel runs `edit_script`; `error_location(message, main, source_files())`
+  picks the earliest `file:line` of a source file in the error (an `include`d one too) and the editor edits that
+  file. The Windows unit tests build with `/DNOMINMAX` (`page_server.cpp` uses `std::max`).
 - **Preferences page:** *Display › JS Panel* (`prefs_page_guid`, opened by *View › JS Panel › Preferences...*),
   shaped like Panels UI's: an SDK-free `PrefsModel` (`prefs_model.cpp`, tested in `tests/test_prefs_model.cpp`) over a
   `PrefsBackend` (`prefs_store.cpp`: the `cfg_var`s, `web::` templates, `Panel::live()` files), and a native page per
@@ -766,7 +792,8 @@ anything repo-specific stays in the repo's own sections.
 - `src/core/editor_console.{h,cpp}` — the editor console's commands and watch list, tested in `tests/test_editor_console.cpp`.
 - `src/core/audio_meters.{h,cpp}` — AudioWizard's real-time meters (BS.1770), tested in `tests/test_audio_meters.cpp`.
 - `src/core/theme_patches.{h,cpp}` — Eole's and Georgia-ReBORN's in-memory patches, applied by `include()` and `JsEngine::load`.
-- `src/core/waveform.{h,cpp}` — `WaveformBuilder` (peaks/RMS per point), tested in `tests/test_waveform.cpp`.
+- `src/core/waveform.{h,cpp}` — `WaveformBuilder` (peaks/RMS per point) and `WaveformCache`, tested in `tests/test_waveform.cpp`.
+- `src/core/http_cache.{h,cpp}` — `HttpCache` and the freshness rules, tested in `tests/test_http_cache.cpp`.
 - `src/web/` — the Web UI: `bridge.{h,cpp}` (SDK-free, `tests/test_web_bridge.cpp`), `page_server.{h,cpp}` (the macOS
   loopback server, SDK-free, `tests/test_page_server.cpp`), `host.{h,cpp}` (fb2k glue +
   platform hooks), `api_*.cpp` (foo_ui_webview2's methods); `src/platform/mac/mac_web.mm` and

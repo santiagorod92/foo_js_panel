@@ -1,6 +1,10 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <list>
+#include <map>
+#include <mutex>
+#include <string>
 #include <vector>
 
 namespace jsp {
@@ -28,6 +32,32 @@ private:
     double m_length;
     std::uint64_t m_blockFrames = 0, m_inBlock = 0, m_expected = 0;
     std::vector<Block> m_blocks;
+};
+
+struct CachedWaveform {
+    Waveform wave;
+    double duration = 0;
+    unsigned sampleRate = 0, channels = 0;
+};
+
+std::string encode_waveform(const CachedWaveform& w);
+bool decode_waveform(const std::string& bytes, CachedWaveform& w);
+
+class WaveformCache {
+public:
+    explicit WaveformCache(std::string dir, std::size_t memoryEntries = 64, std::size_t files = 2000);
+    bool get(const std::string& key, CachedWaveform& out);
+    void put(const std::string& key, const CachedWaveform& w);
+
+private:
+    std::string file_for(const std::string& key) const;
+    void remember(const std::string& key, const CachedWaveform& w);
+    void prune();
+    std::string m_dir;
+    std::size_t m_memoryEntries, m_files;
+    std::mutex m_lock;
+    std::list<std::pair<std::string, CachedWaveform>> m_recent;
+    std::map<std::string, std::list<std::pair<std::string, CachedWaveform>>::iterator> m_index;
 };
 
 }

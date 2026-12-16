@@ -2,6 +2,7 @@
 #include "core/fs_util.h"
 #include "core/log.h"
 #include "core/packages.h"
+#include "core/prefs_model.h"
 #include "core/settings.h"
 #include "gfx/canvas.h"
 #include "mcp/mcp.h"
@@ -27,8 +28,33 @@ cfg_string cfg_template(kTemplateGuid, "");
 
 std::string g_root;
 bool g_rootKnown = false;
-fb2k::objRef g_tick;
+fb2k::objRef g_tick, g_watch;
 bool g_started = false;
+unsigned long long g_templateStamp = 0;
+
+unsigned long long template_stamp() {
+    const std::string root = template_root();
+    std::string list = root;
+    for (const std::string& rel : PrefsModel::template_files(root)) {
+        std::error_code ec;
+        const std::filesystem::path p = fs_path(root) / fs_path(rel);
+        const auto size = std::filesystem::file_size(p, ec);
+        const auto when = std::filesystem::last_write_time(p, ec).time_since_epoch().count();
+        list += "\n" + rel + "|" + std::to_string(size) + "|" + std::to_string((long long)when);
+    }
+    return fnv1a(list);
+}
+
+void watch_template() {
+    if (!hot_reload() || windows().empty()) return;
+    const unsigned long long stamp = template_stamp();
+    if (stamp == g_templateStamp) return;
+    const bool first = g_templateStamp == 0;
+    g_templateStamp = stamp;
+    if (first) return;
+    log::info("web", "reloading the Web UI: a file of " + file_name(template_root()) + " changed");
+    for (WebWindow* w : windows()) w->reload();
+}
 
 std::mutex g_pcmLock;
 std::unordered_map<std::string, std::string> g_pcm;
@@ -505,6 +531,7 @@ std::vector<std::string> reload_windows_for(const std::string& path) {
         w->reload();
         ids.push_back(w->id);
     }
+    g_templateStamp = 0;
     return ids;
 }
 
@@ -512,6 +539,7 @@ void set_template(const std::string& dir) {
     cfg_template = stored_script_path(dir).c_str();
     g_rootKnown = false;
     log::note("web", "Web UI template: " + (template_root().empty() ? std::string("none") : template_root()));
+    g_templateStamp = 0;
     for (WebWindow* w : windows()) w->reload();
 }
 
@@ -652,7 +680,7 @@ Json gf_info(const std::string& window) {
         .set("dataDir", "%profile%")
         .set("window", window)
         .set("platform", platform_name())
-        .set("capabilities", Json::array());
+        .set("capabilities", Json::array().push("rgWrite"));
 }
 
 Json gf_track(const metadb_handle_ptr& h) {
@@ -716,6 +744,7 @@ void start() {
     register_all();
     g_rootKnown = false;
     g_tick = fb2k::registerTimer(0.1, [] { playback_tick(); });
+    g_watch = fb2k::registerTimer(1.0, [] { watch_template(); });
     log::info("web", "host started, " + std::to_string(method_names().size()) + " methods, template " +
                          (template_root().empty() ? std::string("none") : template_root()));
 }
@@ -724,6 +753,7 @@ void stop() {
     if (!g_started) return;
     g_started = false;
     g_tick.release();
+    g_watch.release();
     audio_stop();
 }
 

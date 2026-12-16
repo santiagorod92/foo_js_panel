@@ -1,6 +1,7 @@
 #pragma once
 #include "../fb2k.h"
 #include "js_engine.h"
+#include "waveform.h"
 #include <functional>
 #include <map>
 #include <memory>
@@ -8,6 +9,9 @@
 #include <vector>
 
 namespace jsp {
+
+WaveformCache& waveform_cache();
+std::string waveform_key(const metadb_handle_ptr& h, int points, double start, double duration);
 
 struct FileChoice {
     bool save = false;

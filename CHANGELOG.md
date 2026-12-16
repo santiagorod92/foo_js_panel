@@ -3,6 +3,37 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.18.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.17.3...v1.18.0) (2026-12-16)
+
+### Highlights
+- **Web Panel**: the Web UI template (an HTML page, Gatefold included) can now sit in a layout as a
+  panel next to the others, in the Default UI, Columns UI or Panels UI (`$panel(<name>,Web Panel,…)`),
+  instead of taking over the whole window.
+- Waveforms and web requests are cached: a track's waveform is decoded once and comes back at once
+  afterwards, even after a restart, and repeated web requests are answered from disk while the
+  server says they're still fresh.
+- A script error painted in a panel is clickable: it opens the editor at the failing line, in the
+  file that failed, even when that's a file the script `include`s.
+
+### Added
+- *Web Panel* layout element (Windows and macOS) showing the Web UI template inside the layout.
+- Waveform cache (`foo_js_panel/cache/waveforms`) shared by `utils.GetWaveformAsync`,
+  `GetWaveformAsyncV2` and the Web UI's waveform calls; a file that changes is decoded again.
+- HTTP cache (`foo_js_panel/cache/http`) for `fetch`, XMLHTTP, `utils.HTTPRequestAsync` and the Web
+  UI's `net.fetch`: plain GET requests whose answer allows caching (`Cache-Control: max-age`,
+  `Expires`) are served from it until they expire.
+- The Web UI reloads when a file of its template changes (with *Reload scripts when their files
+  change* on), so a template can be edited in any editor and seen at once.
+- *Copy Diagnostics* lists the slowest Web UI calls (count, total, average, slowest).
+- Gatefold: `tags.write` writes ReplayGain values and clears them with `clearReplayGain`.
+
+### Fixed
+- Web UI on macOS: a template update (Gatefold's own updater, its rollback, or a template file
+  edited in Preferences or through the MCP) now shows the new version as soon as the page reloads,
+  without restarting foobar2000. WebKit kept serving the previous version's preloaded scripts from
+  its cache.
+- Web UI on macOS: ⌘ shortcuts reach the page as Ctrl ones (⌘F, ⌘A…), as Windows templates expect.
+
 ## [1.17.3](https://github.com/santiagorod92/foo_js_panel/compare/v1.17.2...v1.17.3) (2026-12-10)
 
 ### Fixed

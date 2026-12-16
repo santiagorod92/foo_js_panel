@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Web Panel test</title>
+<body style="font: 13px system-ui; background: #1d2a3a; color: #e8eef5; margin: 12px">
+<b>Web Panel</b> <span id="out"></span>
+<script>
+(async () => {
+  const mode = await fb2k.invoke('window.getMode');
+  const state = await fb2k.invoke('playback.getState');
+  await fb2k.invoke('window.minimize');
+  const after = await fb2k.invoke('window.getState');
+  const line = `mode=${mode.mode} window=${mode.windowId} html=${document.documentElement.className} state=${state.state} minimized=${after.minimized}`;
+  document.getElementById('out').textContent = line;
+  console.log('webpanel: ' + line);
+})();
+</script>

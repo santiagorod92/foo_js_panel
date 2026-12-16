@@ -6,6 +6,7 @@
 #include "../../web/host.h"
 #include "mcp/mcp.h"
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -185,7 +186,7 @@ JspWebView* make_view(NSRect frame, const std::string& wid) {
     return v;
 }
 
-class MacWebWindow final : public WebWindow {
+class MacWebWindow : public WebWindow {
 public:
     NSWindow* window = nil;
     JspWebView* view = nil;
@@ -202,6 +203,14 @@ public:
         delegate = [JspWebWindowDelegate new];
         delegate.owner = this;
         w.delegate = delegate;
+        load(url);
+    }
+
+    MacWebWindow(std::string wid, NSView* host, NSURL* url) {
+        id = std::move(wid);
+        panel = true;
+        view = make_view(host.bounds, id);
+        [host addSubview:view];
         load(url);
     }
 
@@ -357,7 +366,14 @@ public:
         else view.dragRegions = ns_rects(regions);
     }
 
-    void reload() override { load(page_url(main ? "index.html" : url)); }
+    void reload() override {
+        NSURL* target = page_url(main ? "index.html" : url);
+        __weak JspWebView* v = view;
+        NSSet* caches = [NSSet setWithObjects:WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeDiskCache, nil];
+        [v.configuration.websiteDataStore removeDataOfTypes:caches modifiedSince:NSDate.distantPast completionHandler:^{
+            when_ready(^{ [v loadRequest:[NSURLRequest requestWithURL:target]]; });
+        }];
+    }
 
     void titlebar_double_click() override {
         NSString* action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
@@ -408,6 +424,34 @@ public:
     }
 };
 
+class MacWebPanel final : public MacWebWindow {
+public:
+    using MacWebWindow::MacWebWindow;
+    WindowState state() override {
+        WindowState s;
+        s.focused = window.isKeyWindow && view.window.firstResponder == view;
+        if (window) s.bounds = to_pixels(window, [window convertRectToScreen:[view convertRect:view.bounds toView:nil]]);
+        return s;
+    }
+    void set_bounds(const WebRect&) override {}
+    WebRect set_min_size(double, double) override { return {}; }
+    void set_frameless(bool) override {}
+    void minimize() override {}
+    void maximize() override {}
+    void restore() override {}
+    void close() override {}
+    void focus() override { [view.window makeFirstResponder:view]; }
+    void set_title(const std::string&) override {}
+    std::string title() override { return "Web Panel"; }
+    void start_drag() override {}
+    void set_fullscreen(bool) override {}
+    void set_always_on_top(bool) override {}
+    void titlebar_double_click() override {}
+    void set_chrome_band(double) override {}
+    bool supports_css_drag() override { return false; }
+    void set_background(const std::string&) override {}
+};
+
 MacWebWindow* window_for(WKWebView* v) {
     for (auto& w : live())
         if (w->view == v) return w.get();
@@ -415,17 +459,14 @@ MacWebWindow* window_for(WKWebView* v) {
 }
 
 void forget(MacWebWindow* w) {
+    auto& l = live();
+    const auto it = std::find_if(l.begin(), l.end(), [w](const auto& x) { return x.get() == w; });
+    if (it == l.end()) return;
     detach(w);
     w->teardown();
-    auto& l = live();
-    for (auto it = l.begin(); it != l.end(); ++it)
-        if (it->get() == w) {
-            std::unique_ptr<MacWebWindow> doomed = std::move(*it);
-            l.erase(it);
-            MacWebWindow* raw = doomed.release();
-            dispatch_async(dispatch_get_main_queue(), ^{ delete raw; });
-            break;
-        }
+    MacWebWindow* raw = it->release();
+    l.erase(it);
+    dispatch_async(dispatch_get_main_queue(), ^{ delete raw; });
     if (live().empty()) {
         stop_pages();
         stop();
@@ -473,7 +514,7 @@ void shutdown_all() {
     for (auto& w : live()) {
         detach(w.get());
         w->teardown();
-        [w->window close];
+        if (!w->panel) [w->window close];
     }
     live().clear();
     stop_pages();
@@ -888,6 +929,52 @@ private:
     NSWindow* m_window = nil;
 };
 service_factory_single_t<web_user_interface> g_webUi;
+
+int g_panelSeq = 0;
+
+}
+
+@interface JspWebPanelHost : NSView
+@property (nonatomic, assign) MacWebWindow* web;
+@end
+
+@implementation JspWebPanelHost
+- (instancetype)initWithFrame:(NSRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        start();
+        start_pages();
+        auto w = std::make_unique<MacWebPanel>("panel-" + std::to_string(++g_panelSeq), self, page_url("index.html"));
+        _web = add(std::move(w));
+    }
+    return self;
+}
+- (BOOL)isFlipped { return YES; }
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if (_web) _web->window = self.window;
+}
+- (void)dealloc {
+    if (_web) forget(_web);
+}
+@end
+
+@interface JspWebPanelController : NSViewController
+@end
+
+@implementation JspWebPanelController
+- (void)loadView { self.view = [[JspWebPanelHost alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)]; }
+@end
+
+namespace {
+
+class web_panel_element : public ui_element_mac {
+public:
+    service_ptr instantiate(service_ptr) override { return fb2k::wrapNSObject([JspWebPanelController new]); }
+    bool match_name(const char* name) override { return name && (strcasecmp(name, kWebPanelName) == 0 || strcasecmp(name, "web_panel") == 0); }
+    fb2k::stringRef get_name() override { return fb2k::makeString(kWebPanelName); }
+    GUID get_guid() override { return kWebPanelGuid; }
+};
+FB2K_SERVICE_FACTORY(web_panel_element);
 
 class web_initquit : public initquit {
 public:

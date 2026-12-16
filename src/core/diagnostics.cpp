@@ -28,6 +28,16 @@ std::string fixed(double v, int decimals) {
     return buf;
 }
 
+std::string timing_lines(const std::vector<CallTiming>& calls, const std::string& bullet, size_t limit) {
+    std::string out;
+    for (size_t i = 0; i < std::min(calls.size(), limit); ++i) {
+        const auto& c = calls[i];
+        out += bullet + c.name + ": " + std::to_string(c.calls) + " calls, " + fixed(c.totalMs, 1) + " ms total, " +
+               fixed(c.totalMs / (double)c.calls, 2) + " ms avg, " + fixed(c.maxMs, 1) + " ms max\n";
+    }
+    return out;
+}
+
 std::string lower(std::string s) {
     for (char& c : s) c = (char)std::tolower((unsigned char)c);
     return s;
@@ -92,12 +102,7 @@ std::string build_diagnostics(const DiagnosticsInfo& d) {
             if (!p.dialect.empty()) out += " (" + p.dialect + ")";
             if (p.memoryBytes) out += ", " + fixed(p.memoryBytes / 1048576.0, 1) + " MB";
             out += "\n";
-            const size_t shown = std::min<size_t>(p.calls.size(), 5);
-            for (size_t i = 0; i < shown; ++i) {
-                const auto& c = p.calls[i];
-                out += "  - " + c.name + ": " + std::to_string(c.calls) + " calls, " + fixed(c.totalMs, 1) + " ms total, " +
-                       fixed(c.totalMs / (double)c.calls, 2) + " ms avg, " + fixed(c.maxMs, 1) + " ms max\n";
-            }
+            out += timing_lines(p.calls, "  - ", 5);
             if (!p.missing.empty()) {
                 const size_t listed = std::min<size_t>(p.missing.size(), 20);
                 out += "  - Not implemented:";
@@ -107,6 +112,10 @@ std::string build_diagnostics(const DiagnosticsInfo& d) {
             }
         }
         out += "\n</details>\n";
+    }
+
+    if (!d.webCalls.empty()) {
+        out += "\n<details><summary>Web UI calls (slowest in total)</summary>\n\n" + timing_lines(d.webCalls, "- ", 10) + "\n</details>\n";
     }
 
     if (!d.components.empty()) {

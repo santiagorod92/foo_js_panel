@@ -27,6 +27,7 @@ on:
       - 'tests/scripts/**'
       - 'tests/webui/**'
       - 'tests/webui-gf/**'
+      - 'tests/webui-panel/**'
   pull_request:
     paths-ignore:
       - '**.md'
@@ -52,6 +53,7 @@ on:
       - 'tests/scripts/**'
       - 'tests/webui/**'
       - 'tests/webui-gf/**'
+      - 'tests/webui-panel/**'
   workflow_dispatch:
 
 permissions:

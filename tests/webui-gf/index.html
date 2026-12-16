@@ -1,11 +1,12 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>gf test</title>
+<link rel="modulepreload" href="page.js">
 <body style="font: 13px system-ui; background: #15171c; color: #dde; margin: 24px">
 <h1 style="font-size: 18px">window.gf test</h1>
 <div id="log" style="white-space: pre-wrap; font: 12px ui-monospace, monospace"></div>
 <script type="module">
-const PAGE = 'v1';
+import { PAGE } from './page.js';
 const out = document.getElementById('log');
 const say = (t) => { console.log('webui-gf: ' + t); out.append(t + '\n'); };
 let good = 0, bad = 0;
@@ -16,6 +17,10 @@ async function call(m, p, expect) {
 const step = localStorage.getItem('gfTestStep') || '';
 say(`page ${PAGE} step=${step || 'start'} fb2k=${typeof window.fb2k} host=${gf.info.host} version=${gf.info.version} dataDir=${gf.info.dataDir}`);
 if (!step) {
+  let cmdCtrl = null;
+  addEventListener('keydown', (e) => { cmdCtrl = e.ctrlKey; }, { once: true });
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'f', metaKey: true }));
+  say(`keys cmd-as-ctrl=${cmdCtrl === (gf.info.platform === 'macos') ? 'ok' : 'wrong'} caps=${gf.info.capabilities.join(',')}`);
   const lists = await call('playlist.list');
   const st = await call('playback.getState');
   const albums = await call('library.albums', { limit: 5 });
@@ -32,11 +37,12 @@ if (!step) {
   say(`calls playlists=${lists ? lists.playlists.length : -1} state=${st && st.state} albums=${albums ? albums.albums.length : -1} tf=${rows ? rows.rows.length : 0} menu=${menu ? menu.items.length : 0} zoom=${win && win.zoom} storage=${back && back.content} entries=${list ? list.entries.length : -1}`);
   say(`calls done ok=${good} failed=${bad}`);
   const self = await (await fetch('index.html')).text();
-  await call('storage.write', { path: 'themes/9.9.9.new/index.html', content: self.replace("const PAGE = 'v1';", "const PAGE = 'v2';") });
+  await call('storage.write', { path: 'themes/9.9.9.new/index.html', content: self });
+  await call('storage.write', { path: 'themes/9.9.9.new/page.js', content: (await (await fetch('page.js')).text()).replace("'v1'", "'v2'") });
   await call('storage.write', { path: 'themes/9.9.9.new/gatefold.json', content: await (await fetch('gatefold.json')).text() });
   localStorage.setItem('gfTestStep', 'activated');
   say('activating 9.9.9');
-  await call('theme.activate', { folder: 'themes/9.9.9.new', version: '9.9.9', sha256: { 'index.html': 'x', 'gatefold.json': 'x' } });
+  await call('theme.activate', { folder: 'themes/9.9.9.new', version: '9.9.9', sha256: { 'index.html': 'x', 'page.js': 'x', 'gatefold.json': 'x' } });
 } else if (step === 'activated') {
   say(`updated page=${PAGE}`);
   localStorage.setItem('gfTestStep', 'rolledback');

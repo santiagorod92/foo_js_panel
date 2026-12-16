@@ -1,0 +1,5 @@
+$drawrect(0,0,%_width%,%_height%,brushcolor-24-25-30 pencolor-null)
+$font(Segoe UI,12,bold)
+$drawstring(Panels UI hosting a JS Panel and a Web Panel,12,10,400,22,235-238-245)
+$panel(JS,JS Panel,12,40,$eval(%_width% / 2 - 18),$eval(%_height% - 52))
+$panel(WEB,Web Panel,$eval(%_width% / 2 + 6),40,$eval(%_width% / 2 - 18),$eval(%_height% - 52))

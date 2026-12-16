@@ -30,6 +30,7 @@ struct DiagnosticsInfo {
     std::string engineVersion;
 
     std::vector<PanelInfo> panels;
+    std::vector<CallTiming> webCalls = {};
     bool verboseLogging = false;
     bool panelsUi = false;
     std::vector<std::string> components;

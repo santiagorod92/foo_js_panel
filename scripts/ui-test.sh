@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 usage() {
   cat <<'USAGE'
-Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay|features|mcp|webui|webui-gf; win11-arm: webui|webui-gf too)
+Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay|features|mcp|webui|webui-gf|webpanel; win11-arm: webui|webui-gf|webpanel too)
        scripts/ui-test.sh win11-arm catrox
        scripts/ui-test.sh win11-arm menus|images|wheel|editor
 Runs tests/scripts/smoke.js in a real foobar2000, hosted by Panels UI through the
@@ -50,6 +50,9 @@ webui (mac, mac-vm) makes the Web UI the user interface with tests/webui as its 
 that calls the window.fb2k bridge like a foo_ui_webview2 theme: playlists, titleformat, menus,
 artwork, a waveform, PCM through the emulated shared buffer, playback with its events, the
 spectrum), asserts its log lines, takes a screenshot, then puts the UI module back.
+webpanel (mac, mac-vm, win11-arm) shows tests/skins/panels-ui-webpanel: a JS Panel and a Web Panel side by side
+in Panels UI, the Web Panel running tests/webui-panel as the Web UI template (the UI module stays Panels UI);
+the page reports window.getMode = panel and that window.minimize leaves foobar2000 alone.
 webui-gf does the same with tests/webui-gf, a Gatefold 2.x style template that gets window.gf: a round of
 gf calls, then the theme updating itself (storage.write of a new version, theme.activate, theme.rollback).
 wsh runs tests/scripts/wsh.js, a WSH Panel Mod style script (@feature header, GetColorDUI,
@@ -85,7 +88,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="$1"
 SCENARIO="${2:-smoke}"
-case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|mac:webui|mac-vm:webui|win11-arm:webui|mac:webui-gf|mac-vm:webui-gf|win11-arm:webui-gf|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
+case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|mac:webui|mac-vm:webui|win11-arm:webui|mac:webui-gf|mac-vm:webui-gf|win11-arm:webui-gf|mac:webpanel|mac-vm:webpanel|win11-arm:webpanel|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
 SHOTS="$REPO/build/ui-test"
 mkdir -p "$SHOTS"
 if [ "$SCENARIO" = textdisplay ]; then
@@ -113,6 +116,7 @@ MCP_TEST_TOKEN='ui-test-token-0123456789abcdef'
 MCP_EXPECT=('foo_js_panel .* QuickJS' 'mcp: ready' 'server listening on http://127[.]0[.]0[.]1:[0-9]+/mcp' 'mcp: applied' 'mcp: click 20,20 n=1')
 SKIN=panels-ui-embed
 [ "$SCENARIO" = windowless ] && SKIN=panels-ui-windowless
+[ "$SCENARIO" = webpanel ] && SKIN=panels-ui-webpanel
 [ "$SCENARIO" = dragdrop ] && [ "${WINDOWLESS:-0}" = 1 ] && SKIN=panels-ui-dragdrop-windowless
 [ "$SCENARIO" = wheel ] && [ "${WINDOWLESS:-0}" = 1 ] && SKIN=panels-ui-windowless
 EXPECT=('foo_js_panel .* QuickJS' 'smoke: loaded, include ok' 'smoke: size ' 'smoke: paint .* ticks=0'
@@ -173,9 +177,12 @@ WEBUI_EXPECT=('foo_js_panel .* QuickJS' 'host started, [0-9]+ methods' 'webui: b
               'webui: waveform points=64' 'webui: pcm bytes=[0-9]+ frames=[0-9]+' 'webui: playing state=.*playing.* ticks=many position=moving'
               'webui: spectrum bands=16' 'webui: done ok=[0-9]+ failed=0')
 WEBUIGF_EXPECT=('foo_js_panel .* QuickJS' 'webui-gf: page v1 step=start fb2k=undefined host=JS Panel version=[0-9.]+ dataDir=%profile%'
+                'webui-gf: keys cmd-as-ctrl=ok caps=rgWrite'
                 'webui-gf: calls playlists=[1-9][0-9]* state=[a-z]+ albums=[0-9]+ tf=1 menu=[1-9][0-9]* zoom=1 storage=hello entries=1'
                 'webui-gf: calls done ok=[0-9]+ failed=0' 'updated by the page to 9[.]9[.]9' 'webui-gf: updated page=v2'
                 'rolled back by the page' 'webui-gf: rolled back page=v1')
+WEBPANEL_EXPECT=('foo_js_panel .* QuickJS' 'smoke: paint' 'webpanel: mode=panel window=panel-[0-9]+ html=platform-mac state=[a-z]+ minimized=false'
+                 'reloading the Web UI: a file of jsp-webui-test changed')
 AUDIO_EXPECT=('foo_js_panel .* QuickJS' 'audio: play' 'audio: level -([0-9]|[1-8][0-9])[.][0-9] lufs -?[0-9]+[.][0-9] corr -?[0-9][.][0-9]{2}')
 MAC_PROFILE="$HOME/Library/foobar2000-v2"
 MAC_VM="${MAC_VM:-$REPO/../foo_navidrome/scripts/terminal-mac.sh}"
@@ -275,7 +282,7 @@ mac_smoke() {
   fi
   local script="$MAC_REPO/tests/scripts/$SCENARIO.js"
   [ "$SCENARIO" = editor ] && script="$MAC_REPO/tests/scripts/editor-open.js"
-  { [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ]; } && script="$MAC_REPO/tests/scripts/smoke.js"
+  { [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ]; } && script="$MAC_REPO/tests/scripts/smoke.js"
   if [ "$SCENARIO" = catrox ]; then
     script="$MAC_LOCAL_STATE/catrox.js"
     m "sed \"s|CATROX_FCL|\$HOME/jsp-test/catrox/layout/theme.fcl|\" '$MAC_REPO/tests/scripts/catrox.js' > '$script'"
@@ -288,12 +295,15 @@ mac_smoke() {
   m "MAC_LOCAL_STATE='$MAC_LOCAL_STATE' '$MAC_REPO/scripts/mac-local.sh' --panels-ui --skin '$MAC_REPO/tests/skins/$SKIN' --script '$script'"
   m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',1);\""
   { [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; } && m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',1); insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');\""
-  if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ]; then
+  if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ]; then
     MAC_PREV_MODULE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
     MAC_PREV_TEMPLATE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='$WEB_TEMPLATE'\"")"
     MAC_WEB_SAVED=1
-    m "mkdir -p '$MAC_PROFILE/webview-ui/jsp-webui-test' && cp '$MAC_REPO/tests/$SCENARIO/'* '$MAC_PROFILE/webview-ui/jsp-webui-test/'"
-    m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$WEB_UI_MODULE'); insert or replace into configStrings(name,value) values('$WEB_TEMPLATE','$MAC_PROFILE/webview-ui/jsp-webui-test');\""
+    local template_dir="tests/$SCENARIO"
+    [ "$SCENARIO" = webpanel ] && template_dir=tests/webui-panel
+    m "mkdir -p '$MAC_PROFILE/webview-ui/jsp-webui-test' && cp '$MAC_REPO/$template_dir/'* '$MAC_PROFILE/webview-ui/jsp-webui-test/'"
+    m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('$WEB_TEMPLATE','$MAC_PROFILE/webview-ui/jsp-webui-test');\""
+    [ "$SCENARIO" = webpanel ] || m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$WEB_UI_MODULE');\""
   fi
   if [ "$SCENARIO" = layout ]; then
     MAC_PREV_MODULE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
@@ -327,6 +337,7 @@ mac_smoke() {
   [ "$SCENARIO" = mcp ] && ready='mcp: ready' && EXPECT=("${MCP_EXPECT[@]}")
   [ "$SCENARIO" = webui ] && ready='webui: done' && EXPECT=("${WEBUI_EXPECT[@]}")
   [ "$SCENARIO" = webui-gf ] && ready='webui-gf: rolled back' && EXPECT=("${WEBUIGF_EXPECT[@]}")
+  [ "$SCENARIO" = webpanel ] && ready='webpanel: mode' && EXPECT=("${WEBPANEL_EXPECT[@]}")
   [ "$SCENARIO" = layout ] && ready='layout: default' && EXPECT=('foo_js_panel .* QuickJS' 'layout: A [0-9]+' 'layout: B [0-9]+' 'layout: default [0-9]+')
   for _ in $(seq 1 60); do
     log="$(mac_log)"
@@ -339,6 +350,15 @@ mac_smoke() {
     for _ in $(seq 1 15); do
       log="$(mac_log)"
       grep -aq 'reload: generation 2' <<<"$log" && break
+      sleep 1
+    done
+  fi
+  if [ "$SCENARIO" = webpanel ]; then
+    sleep 2
+    m "printf '%s\\n' '<!-- touched -->' >> '$MAC_PROFILE/webview-ui/jsp-webui-test/index.html'"
+    for _ in $(seq 1 15); do
+      log="$(mac_log)"
+      [ "$(grep -ac 'webpanel: mode' <<<"$log")" -ge 2 ] && break
       sleep 1
     done
   fi
@@ -562,6 +582,7 @@ win11_arm_smoke() {
   VM_PREV="$("$vm" cfg "select value from configStrings where name='$ACTIVE_SKIN'" 2>/dev/null | tail -1 | tr -d '\r')"
   trap win11_arm_restore EXIT
   cp -R "$REPO/tests/scripts" "$stage/jsp-scripts"
+  [ "$SCENARIO" = webpanel ] && cp "$REPO/tests/scripts/smoke.js" "$stage/jsp-scripts/webpanel.js"
   if [ "$SCENARIO" = catrox ]; then
     [ -f "$REPO/build/themes/src/catrox/layout/theme.fcl" ] || fail "no build/themes/src/catrox (make themes-check THEMES=catrox)"
     mkdir -p "$stage/CatroxImport"
@@ -591,7 +612,7 @@ win11_arm_smoke() {
     done
     VM_SKINS_BEFORE="$("$vm" ssh "dir /b \"$skins_win\"" 2>/dev/null | tr -d '\r')"
   fi
-  if [ "$SCENARIO" = import ] || [ "$SCENARIO" = catrox ] || [ "$SCENARIO" = smoke ] || [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = windowless ] || [ "${WINDOWLESS:-0}" = 1 ]; then
+  if [ "$SCENARIO" = import ] || [ "$SCENARIO" = catrox ] || [ "$SCENARIO" = smoke ] || [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = windowless ] || [ "$SCENARIO" = webpanel ] || [ "${WINDOWLESS:-0}" = 1 ]; then
     local pui="$REPO/../foo_ui_panels/build-$arch/foo_ui_panels.dll"
     [ "$arch" = x64 ] && pui="$REPO/../foo_ui_panels/build/foo_ui_panels.dll"
     [ -f "$pui" ] || fail "no $pui (build foo_ui_panels for $arch)"
@@ -604,21 +625,22 @@ win11_arm_smoke() {
   { [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; } && sql+="
        insert or replace into configInts(name,value) values('$MCP_ENABLED',1);
        insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');"
-  if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ]; then
+  if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ]; then
     local webui_dest='AppData/Roaming/foobar2000-v2/webview-ui' template_win='C:\Users\tester\AppData\Roaming\foobar2000-v2\webview-ui\jsp-webui-test'
     [ "$arch" = x86 ] && webui_dest='C:/fb2k-x86/profile/webview-ui' && template_win='C:\fb2k-x86\profile\webview-ui\jsp-webui-test'
     VM_PREV_MODULE="$("$vm" cfg "select hex(value) from configBlobs where name='$WIN_UI_MODULE'" 2>/dev/null | tail -1 | tr -d '\r')"
     VM_PREV_TEMPLATE="$("$vm" cfg "select value from configStrings where name='$WEB_TEMPLATE'" 2>/dev/null | tail -1 | tr -d '\r')"
     VM_WEB_SAVED=1
     mkdir -p "$stage/jsp-webui-test"
-    cp "$REPO/tests/$SCENARIO/"* "$stage/jsp-webui-test/"
+    if [ "$SCENARIO" = webpanel ]; then cp "$REPO/tests/webui-panel/"* "$stage/jsp-webui-test/"; else cp "$REPO/tests/$SCENARIO/"* "$stage/jsp-webui-test/"; fi
     "$vm" ssh "mkdir \"$profile_win\\webview-ui\"" >/dev/null 2>&1 || true
     say "push tests/$SCENARIO as the Web UI template"
     "$vm" push "$stage/jsp-webui-test" "$webui_dest" >/dev/null
     VM_DIRS+=("$profile_win\\webview-ui\\jsp-webui-test" "$profile_win\\webview-ui\\.jsp-webui-test.old" "$profile_win\\foo_js_panel\\web-data\\jsp-webui-test")
     sql+="
-       insert or replace into configBlobs(name,value) values('$WIN_UI_MODULE',X'$WIN_WEB_UI_BYTES');
        insert or replace into configStrings(name,value) values('$WEB_TEMPLATE','$template_win');"
+    [ "$SCENARIO" = webpanel ] || sql+="
+       insert or replace into configBlobs(name,value) values('$WIN_UI_MODULE',X'$WIN_WEB_UI_BYTES');"
   fi
   VM_PREV_KNOWN="$("$vm" cfg "select hex(value) from configBlobs where name='$WIN_UI_KNOWN'" 2>/dev/null | tail -1 | tr -d '\r')"
   VM_KNOWN_SAVED=1
@@ -706,6 +728,14 @@ win11_arm_smoke() {
       wait_log 'webui-gf: rolled back' || fail "the test page never finished (a new UI module dialog waiting in the guest?)"
     fi
     "$vm" shot "$SHOTS/win11-arm-$arch-$SCENARIO.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-$SCENARIO.png"
+  elif [ "$SCENARIO" = webpanel ]; then
+    EXPECT=("${WEBPANEL_EXPECT[@]/html=platform-mac/html=platform-windows}")
+    wait_log 'webpanel: mode' || fail "the Web Panel never reported"
+    sleep 2
+    "$vm" ssh "powershell -NoProfile -Command \"Add-Content -Path '$template_win\\index.html' -Value '<!-- touched -->'\"" >/dev/null
+    wait_log 'reloading the Web UI' || fail "the Web Panel wasn't reloaded after its template changed"
+    sleep 2
+    "$vm" shot "$SHOTS/win11-arm-$arch-webpanel.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-webpanel.png"
   elif [ "$SCENARIO" = audio ]; then
     EXPECT=("${AUDIO_EXPECT[@]}")
     wait_log 'audio: level' || true
@@ -714,9 +744,9 @@ win11_arm_smoke() {
     EXPECTED_ERRORS='editor[.]js'
     wait_log 'SyntaxError' || true
     sleep 2
-    "$vm" tap '50%,40%,right;wait,800;53%,43%;wait,2500' >/dev/null
+    "$vm" tap '50%,40%;wait,2500' >/dev/null
     "$vm" shot "$SHOTS/win11-arm-$arch-editor.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-editor.png"
-    EXPECT+=('console: window[.]ID = [0-9]+')
+    EXPECT+=('editor: .*editor[.]js at line 3' 'console: window[.]ID = [0-9]+')
     "$vm" key f6 w i n d o w dot shift-i shift-d ret >/dev/null
     "$vm" key shift-semicolon w a t c h spc w i n d o w dot shift-w i d t h ret >/dev/null
     sleep 1.5

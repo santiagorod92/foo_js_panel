@@ -1,4 +1,5 @@
 #pragma once
+#include "core/diagnostics.h"
 #include "mcp/json.h"
 
 #include <cstdint>
@@ -55,6 +56,7 @@ void def_async(const char* method, AsyncHandler handler);
 bool has_method(const std::string& method);
 std::vector<std::string> method_names();
 void dispatch(const std::string& method, const Json& params, const std::string& window, Reply done);
+std::vector<CallTiming> call_timings();
 Json error_envelope(const std::string& code, const std::string& message);
 Json error_envelope(const Error& e);
 

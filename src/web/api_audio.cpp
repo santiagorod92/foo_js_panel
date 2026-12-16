@@ -1,4 +1,5 @@
 #include "web/host.h"
+#include "core/panel.h"
 #include "core/waveform.h"
 
 #include <algorithm>
@@ -95,12 +96,6 @@ std::mutex g_pcmLock;
 std::map<std::string, std::shared_ptr<abort_callback_impl>> g_pcmTasks;
 int g_taskSeq = 0;
 
-struct WaveRaw {
-    Waveform wave;
-    double duration = 0;
-    unsigned sampleRate = 0, channels = 0;
-};
-std::map<std::string, WaveRaw> g_waveCache;
 
 struct SpectrumSub {
     std::string window, event;
@@ -203,7 +198,7 @@ void update_timer() {
     g_specTimer = fb2k::registerTimer(1.0 / fps, [] { spectrum_tick(); });
 }
 
-Json wave_result(const Json& base, const WaveRaw& raw, const std::string& method, bool db, bool isSigned, bool cached, const std::string& taskId) {
+Json wave_result(const Json& base, const CachedWaveform& raw, const std::string& method, bool db, bool isSigned, bool cached, const std::string& taskId) {
     const std::vector<float>& src = isSigned ? raw.wave.extremes : method == "rms" ? raw.wave.rms : raw.wave.peaks;
     double maxAmp = 0;
     Json r = base;
@@ -299,9 +294,10 @@ JSP_WEB_API(register_audio) {
         const bool isSigned = c.flag("signed"), db = scale == "db";
         const metadb_handle_ptr h = track_for(path, c.integer("cueIndex", -1));
         if (!h.is_valid()) fail("INVALID_PARAMS", "invalid path");
-        const std::string key = handle_id(h) + "|" + std::to_string(res);
+        const std::string key = jsp::waveform_key(h, res, 0, 0);
         const Json base = Json::object().set("resolution", res).set("method", method).set("scale", scale).set("signed", isSigned).set("path", path);
-        if (c.flag("preferCache", true) && g_waveCache.count(key)) return reply(wave_result(base, g_waveCache[key], method, db, isSigned, true, {}).set("status", "ready"));
+        CachedWaveform hit;
+        if (c.flag("preferCache", true) && jsp::waveform_cache().get(key, hit)) return reply(wave_result(base, hit, method, db, isSigned, true, {}).set("status", "ready"));
         const std::string taskId = "wave_" + std::to_string(++g_taskSeq);
         Json pending = base;
         reply(pending.set("status", "pending").set("cached", false).set("taskId", taskId));
@@ -323,10 +319,9 @@ JSP_WEB_API(register_audio) {
                     rate = chunk.get_sample_rate();
                     chans = chunk.get_channels();
                 }
-                WaveRaw raw{ builder.finish(), rate ? (double)frames / rate : length, rate, chans };
+                const CachedWaveform raw{ builder.finish(), rate ? (double)frames / rate : length, rate, chans };
+                jsp::waveform_cache().put(key, raw);
                 post([=] {
-                    g_waveCache[key] = raw;
-                    if (g_waveCache.size() > 64) g_waveCache.erase(g_waveCache.begin());
                     emit("audio:fullWaveformReady", wave_result(base, raw, method, db, isSigned, false, taskId));
                 });
             } catch (const Error& e) {
@@ -416,7 +411,15 @@ JSP_WEB_API(register_gf_audio) {
         if (!h.is_valid()) fail("INVALID_PARAMS", "no track");
         const int points = (int)std::clamp(c.integer("points", 1000), 16LL, 10000LL);
         const double length = h->get_length();
-        std::thread([h, points, length, reply] {
+        const std::string key = jsp::waveform_key(h, points, 0, 0);
+        const auto peaks_reply = [](const CachedWaveform& w) {
+            Json peaks = Json::array();
+            for (float v : w.wave.peaks) peaks.push(std::round(v * 10000) / 10000);
+            return Json::object().set("peaks", peaks).set("duration", w.duration).set("channels", (long long)w.channels);
+        };
+        CachedWaveform hit;
+        if (jsp::waveform_cache().get(key, hit)) return reply(peaks_reply(hit));
+        std::thread([h, points, length, key, peaks_reply, reply] {
             abort_callback_dummy abort;
             try {
                 WaveformBuilder builder(points, length);
@@ -433,10 +436,9 @@ JSP_WEB_API(register_gf_audio) {
                     rate = chunk.get_sample_rate();
                     chans = chunk.get_channels();
                 }
-                const Waveform w = builder.finish();
-                Json peaks = Json::array();
-                for (float v : w.peaks) peaks.push(std::round(v * 10000) / 10000);
-                reply(Json::object().set("peaks", peaks).set("duration", rate ? (double)frames / rate : length).set("channels", (long long)chans));
+                const CachedWaveform w{ builder.finish(), rate ? (double)frames / rate : length, rate, chans };
+                jsp::waveform_cache().put(key, w);
+                reply(peaks_reply(w));
             } catch (const Error& e) {
                 reply(error_envelope(e));
             } catch (const std::exception& e) {

@@ -19,7 +19,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/toolchain.sh
 MODE="${1:-host}"
-SRC=(tests/*.cpp src/core/js_engine.cpp src/core/image_ops.cpp src/core/audio_meters.cpp src/core/waveform.cpp src/core/ui_module.cpp src/core/packages.cpp src/core/editor_console.cpp src/core/prefs_model.cpp src/core/sample_script.cpp src/core/theme_patches.cpp src/core/js_highlight.cpp src/core/log.cpp src/core/diagnostics.cpp src/web/bridge.cpp src/web/page_server.cpp "$PANELS_UI_SRC/mcp/json.cpp" "$PANELS_UI_SRC/mcp/mcp.cpp")
+SRC=(tests/*.cpp src/core/js_engine.cpp src/core/image_ops.cpp src/core/audio_meters.cpp src/core/waveform.cpp src/core/http_cache.cpp src/core/ui_module.cpp src/core/packages.cpp src/core/editor_console.cpp src/core/prefs_model.cpp src/core/sample_script.cpp src/core/theme_patches.cpp src/core/js_highlight.cpp src/core/log.cpp src/core/diagnostics.cpp src/web/bridge.cpp src/web/page_server.cpp "$PANELS_UI_SRC/mcp/json.cpp" "$PANELS_UI_SRC/mcp/mcp.cpp")
 QJS=(third_party/quickjs/dtoa.c third_party/quickjs/libregexp.c third_party/quickjs/libunicode.c third_party/quickjs/quickjs.c third_party/miniz/miniz.c)
 INC=(-I"$PWD/src" -I"$PANELS_UI_SRC" -I"$PWD/third_party/quickjs" -I"$PWD/third_party/miniz")
 [ -f "$PANELS_UI_SRC/gfx/canvas.h" ] || { echo "no $PANELS_UI_SRC/gfx/canvas.h (clone foo_ui_panels next to this repo, or set PANELS_UI_SRC)" >&2; exit 1; }
@@ -33,10 +33,10 @@ win_build() {
   for f in "${QJS[@]}"; do tp+=("/Tc$PWD/$f"); done
   echo "==> unit tests: clang-cl (Windows x64)" >&2
   clang-cl --target=x86_64-pc-windows-msvc -fuse-ld=lld-link /std:c++20 /EHsc /MT /GR /O1 /W3 /utf-8 \
-    -Wno-unused-command-line-argument /D_CRT_SECURE_NO_WARNINGS /DWIN32_LEAN_AND_MEAN "/DPANELS_UI_SRC_DIR=\"${WIN_PUI_DIR:-pui-src}\"" "${INC[@]}" \
+    -Wno-unused-command-line-argument /D_CRT_SECURE_NO_WARNINGS /DWIN32_LEAN_AND_MEAN /DNOMINMAX "/DPANELS_UI_SRC_DIR=\"${WIN_PUI_DIR:-pui-src}\"" "${INC[@]}" \
     "/imsvc$XWIN/crt/include" "/imsvc$XWIN/sdk/include/ucrt" "/imsvc$XWIN/sdk/include/um" "/imsvc$XWIN/sdk/include/shared" \
     "${tp[@]}" "/Fe$out/run_tests.exe" "/Fo$out/" /link \
-    "/libpath:$XWIN/crt/lib/x86_64" "/libpath:$XWIN/sdk/lib/ucrt/x86_64" "/libpath:$XWIN/sdk/lib/um/x86_64" >&2
+    "/libpath:$XWIN/crt/lib/x86_64" "/libpath:$XWIN/sdk/lib/ucrt/x86_64" "/libpath:$XWIN/sdk/lib/um/x86_64" >&2 || exit 1
   echo "$out/run_tests.exe"
 }
 

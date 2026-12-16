@@ -44,6 +44,16 @@ TEST("diagnostics: panels show their memory and slowest callbacks, at most five"
     CHECK(r.find("cb4") != std::string::npos && r.find("cb5") == std::string::npos);
 }
 
+TEST("diagnostics: Web UI calls are listed slowest first, at most ten") {
+    DiagnosticsInfo d;
+    for (int i = 0; i < 12; ++i) d.webCalls.push_back({ "gf/m" + std::to_string(i), 2, 100.0 - i, 60.0 });
+    const std::string r = build_diagnostics(d);
+    CHECK(r.find("<summary>Web UI calls (slowest in total)</summary>\n\n- gf/m0: 2 calls, 100.0 ms total, 50.00 ms avg, 60.0 ms max\n") != std::string::npos);
+    CHECK(r.find("gf/m9:") != std::string::npos);
+    CHECK(r.find("gf/m10:") == std::string::npos);
+    CHECK(build_diagnostics(DiagnosticsInfo{}).find("Web UI calls") == std::string::npos);
+}
+
 TEST("diagnostics: panels name their script dialect and the API names they use that are missing") {
     jsp::DiagnosticsInfo d;
     jsp::PanelInfo p{ "/s/wsh.js", "running" };

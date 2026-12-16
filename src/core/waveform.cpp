@@ -1,6 +1,11 @@
 #include "waveform.h"
+#include "fs_util.h"
+#include "js_api_util.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
 
 namespace jsp {
 
@@ -90,6 +95,136 @@ Waveform WaveformBuilder::finish() const {
     if (!n) return w;
     for (int i = 0; i < m_points; ++i) point(i, n, w, i);
     return w;
+}
+
+}
+
+namespace jsp {
+
+namespace {
+
+constexpr char kMagic[8] = { 'J', 'S', 'P', 'W', 'A', 'V', 'E', '1' };
+
+template <typename T>
+void put_raw(std::string& out, T v) {
+    out.append(reinterpret_cast<const char*>(&v), sizeof v);
+}
+
+template <typename T>
+bool get_raw(const std::string& in, std::size_t& at, T& v) {
+    if (in.size() - at < sizeof v) return false;
+    std::memcpy(&v, in.data() + at, sizeof v);
+    at += sizeof v;
+    return true;
+}
+
+void put_series(std::string& out, const std::vector<float>& v) {
+    put_raw<std::uint32_t>(out, (std::uint32_t)v.size());
+    out.append(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(float));
+}
+
+bool get_series(const std::string& in, std::size_t& at, std::vector<float>& v) {
+    std::uint32_t n = 0;
+    if (!get_raw(in, at, n) || (in.size() - at) / sizeof(float) < n) return false;
+    v.resize(n);
+    std::memcpy(v.data(), in.data() + at, n * sizeof(float));
+    at += n * sizeof(float);
+    return true;
+}
+
+}
+
+std::string encode_waveform(const CachedWaveform& w) {
+    std::string out(kMagic, sizeof kMagic);
+    put_raw(out, w.duration);
+    put_raw<std::uint32_t>(out, w.sampleRate);
+    put_raw<std::uint32_t>(out, w.channels);
+    for (const auto* s : { &w.wave.peaks, &w.wave.rms, &w.wave.extremes, &w.wave.average }) put_series(out, *s);
+    return out;
+}
+
+bool decode_waveform(const std::string& bytes, CachedWaveform& w) {
+    if (bytes.size() < sizeof kMagic || bytes.compare(0, sizeof kMagic, kMagic, sizeof kMagic) != 0) return false;
+    std::size_t at = sizeof kMagic;
+    CachedWaveform r;
+    std::uint32_t rate = 0, channels = 0;
+    if (!get_raw(bytes, at, r.duration) || !get_raw(bytes, at, rate) || !get_raw(bytes, at, channels)) return false;
+    r.sampleRate = rate;
+    r.channels = channels;
+    for (auto* s : { &r.wave.peaks, &r.wave.rms, &r.wave.extremes, &r.wave.average })
+        if (!get_series(bytes, at, *s)) return false;
+    if (at != bytes.size()) return false;
+    w = std::move(r);
+    return true;
+}
+
+WaveformCache::WaveformCache(std::string dir, std::size_t memoryEntries, std::size_t files)
+    : m_dir(std::move(dir)), m_memoryEntries(std::max<std::size_t>(1, memoryEntries)), m_files(files) {}
+
+std::string WaveformCache::file_for(const std::string& key) const {
+    char name[32];
+    std::snprintf(name, sizeof name, "%016llx.wave", fnv1a(key));
+    return m_dir.empty() ? std::string() : fs_utf8(fs_path(m_dir) / name);
+}
+
+void WaveformCache::remember(const std::string& key, const CachedWaveform& w) {
+    auto it = m_index.find(key);
+    if (it != m_index.end()) m_recent.erase(it->second);
+    m_recent.emplace_front(key, w);
+    m_index[key] = m_recent.begin();
+    while (m_recent.size() > m_memoryEntries) {
+        m_index.erase(m_recent.back().first);
+        m_recent.pop_back();
+    }
+}
+
+bool WaveformCache::get(const std::string& key, CachedWaveform& out) {
+    std::lock_guard<std::mutex> lock(m_lock);
+    auto it = m_index.find(key);
+    if (it != m_index.end()) {
+        m_recent.splice(m_recent.begin(), m_recent, it->second);
+        out = it->second->second;
+        return true;
+    }
+    const std::string file = file_for(key);
+    if (file.empty()) return false;
+    const std::string bytes = read_file(file);
+    const std::size_t keyAt = bytes.find('\n');
+    if (keyAt == std::string::npos || bytes.compare(0, keyAt, key) != 0) return false;
+    CachedWaveform w;
+    if (!decode_waveform(bytes.substr(keyAt + 1), w)) return false;
+    std::error_code ec;
+    std::filesystem::last_write_time(fs_path(file), std::filesystem::file_time_type::clock::now(), ec);
+    remember(key, w);
+    out = std::move(w);
+    return true;
+}
+
+void WaveformCache::put(const std::string& key, const CachedWaveform& w) {
+    std::lock_guard<std::mutex> lock(m_lock);
+    remember(key, w);
+    const std::string file = file_for(key);
+    if (file.empty() || key.find('\n') != std::string::npos) return;
+    std::error_code ec;
+    std::filesystem::create_directories(fs_path(m_dir), ec);
+    const std::string temp = file + ".tmp";
+    if (!write_file(temp, key + "\n" + encode_waveform(w))) return;
+    std::filesystem::rename(fs_path(temp), fs_path(file), ec);
+    if (ec) std::filesystem::remove(fs_path(temp), ec);
+    prune();
+}
+
+void WaveformCache::prune() {
+    std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> found;
+    std::error_code ec;
+    for (auto it = std::filesystem::directory_iterator(fs_path(m_dir), ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        if (it->path().extension() != ".wave") continue;
+        std::error_code e2;
+        found.emplace_back(it->last_write_time(e2), it->path());
+    }
+    if (found.size() <= m_files) return;
+    std::sort(found.begin(), found.end());
+    for (std::size_t i = 0; i < found.size() - m_files; ++i) std::filesystem::remove(found[i].second, ec);
 }
 
 }

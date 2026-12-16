@@ -149,7 +149,7 @@ void finish_resource(int id, Response r) {
     p.deferral->Complete();
 }
 
-class WinWebWindow final : public WebWindow {
+class WinWebWindow : public WebWindow {
 public:
     HWND hwnd = nullptr;
     ComPtr<ICoreWebView2Controller> controller;
@@ -540,6 +540,35 @@ public:
     }
 };
 
+class WinWebPanel final : public WinWebWindow {
+public:
+    using WinWebWindow::WinWebWindow;
+    WindowState state() override {
+        WindowState s;
+        RECT r;
+        GetWindowRect(hwnd, &r);
+        const HWND focus = GetFocus();
+        s.focused = focus && (focus == hwnd || IsChild(hwnd, focus));
+        s.bounds = { (double)r.left, (double)r.top, (double)(r.right - r.left), (double)(r.bottom - r.top) };
+        return s;
+    }
+    void set_bounds(const WebRect&) override {}
+    WebRect set_min_size(double, double) override { return {}; }
+    void set_frameless(bool) override {}
+    void minimize() override {}
+    void maximize() override {}
+    void restore() override {}
+    void close() override {}
+    void focus() override { SetFocus(hwnd); }
+    void set_title(const std::string&) override {}
+    std::string title() override { return "Web Panel"; }
+    void start_drag() override {}
+    void titlebar_double_click() override {}
+    void set_fullscreen(bool) override {}
+    void set_always_on_top(bool) override {}
+    bool supports_css_drag() override { return false; }
+};
+
 WinWebWindow* from(HWND h) { return reinterpret_cast<WinWebWindow*>(GetWindowLongPtrW(h, GWLP_USERDATA)); }
 
 void forget(WinWebWindow* w) {
@@ -672,7 +701,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_NCDESTROY:
         if (w) {
-            const bool popup = !w->main;
+            const bool popup = !w->main && !w->panel;
             const std::string wid = w->id;
             forget(w);
             if (popup) emit("window:popupClosed", Json::object().set("windowId", wid));
@@ -955,6 +984,45 @@ private:
     HWND m_window = nullptr;
 };
 service_factory_single_t<web_user_interface> g_webUi;
+
+int g_panelSeq = 0;
+
+class WebPanelInstance : public ui_element_instance {
+public:
+    WebPanelInstance(HWND parent) {
+        start();
+        m_hwnd = make_hwnd(L"Web Panel", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 0, 0, 0, 0, parent);
+        add(std::make_unique<WinWebPanel>("panel-" + std::to_string(++g_panelSeq), m_hwnd, page_url("index.html")))->panel = true;
+    }
+    ~WebPanelInstance() {
+        if (IsWindow(m_hwnd)) DestroyWindow(m_hwnd);
+    }
+    fb2k::hwnd_t get_wnd() override { return m_hwnd; }
+    void set_configuration(ui_element_config::ptr) override {}
+    ui_element_config::ptr get_configuration() override { return ui_element_config::g_create_empty(kWebPanelGuid); }
+    GUID get_guid() override { return kWebPanelGuid; }
+    GUID get_subclass() override { return ui_element_subclass_utility; }
+
+private:
+    HWND m_hwnd = nullptr;
+};
+
+class web_panel_element : public ui_element {
+public:
+    GUID get_guid() override { return kWebPanelGuid; }
+    GUID get_subclass() override { return ui_element_subclass_utility; }
+    void get_name(pfc::string_base& out) override { out = kWebPanelName; }
+    bool get_description(pfc::string_base& out) override {
+        out = "JS Panel: the Web UI template (an HTML page) as a panel in the layout.";
+        return true;
+    }
+    ui_element_instance_ptr instantiate(fb2k::hwnd_t parent, ui_element_config::ptr, ui_element_instance_callback_ptr) override {
+        return fb2k::service_new<WebPanelInstance>(parent);
+    }
+    ui_element_config::ptr get_default_configuration() override { return ui_element_config::g_create_empty(kWebPanelGuid); }
+    ui_element_children_enumerator_ptr enumerate_children(ui_element_config::ptr) override { return nullptr; }
+};
+FB2K_SERVICE_FACTORY(web_panel_element);
 
 class web_initquit : public initquit {
 public:

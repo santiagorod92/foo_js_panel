@@ -12,6 +12,9 @@
 
 namespace jsp::web {
 
+constexpr GUID kWebPanelGuid = { 0x5F02B136, 0x54F4, 0x49D7, { 0xBC, 0x63, 0x78, 0x80, 0xAD, 0xEB, 0x26, 0x8D } };
+constexpr const char* kWebPanelName = "Web Panel";
+
 using Fields = std::optional<std::set<std::string>>;
 
 std::string native_path(const char* fb2kPath);

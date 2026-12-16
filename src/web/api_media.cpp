@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <thread>
+#include <tuple>
 #include <cstdlib>
 
 namespace jsp::web {
@@ -46,7 +47,7 @@ bool unsafe_file_name(const std::string& name) {
     return name.find('/') != std::string::npos || name.find('\\') != std::string::npos || name.find("..") != std::string::npos;
 }
 
-void write_tags(const metadb_handle_ptr& h, const Json& tags, std::function<void(unsigned)> done) {
+void write_tags(const metadb_handle_ptr& h, const Json& tags, std::function<void(unsigned)> done, const Json& replayGain = Json()) {
     std::map<std::string, std::vector<std::string>> set;
     for (const auto& k : tags.keys()) {
         const Json& v = tags[k];
@@ -64,11 +65,21 @@ void write_tags(const metadb_handle_ptr& h, const Json& tags, std::function<void
     }
     metadb_handle_list l;
     l.add_item(h);
-    auto filter = file_info_filter::create([set](trackRef, t_filestats, file_info& info) {
+    const bool rg = replayGain.is_object();
+    replaygain_info gain;
+    gain.reset();
+    if (rg) {
+        if (replayGain["trackGain"].is_number()) gain.m_track_gain = (float)replayGain["trackGain"].as_number();
+        if (replayGain["albumGain"].is_number()) gain.m_album_gain = (float)replayGain["albumGain"].as_number();
+        if (replayGain["trackPeak"].is_number()) gain.m_track_peak = (float)replayGain["trackPeak"].as_number();
+        if (replayGain["albumPeak"].is_number()) gain.m_album_peak = (float)replayGain["albumPeak"].as_number();
+    }
+    auto filter = file_info_filter::create([set, rg, gain](trackRef, t_filestats, file_info& info) {
         for (const auto& [name, vals] : set) {
             info.meta_remove_field(name.c_str());
             for (const auto& v : vals) info.meta_add(name.c_str(), v.c_str());
         }
+        if (rg) info.set_replaygain(gain);
         return true;
     });
     metadb_io_v2::get()->update_info_async(l, filter, nullptr, metadb_io_v2::op_flag_delay_ui | metadb_io_v2::op_flag_background,
@@ -748,22 +759,24 @@ JSP_WEB_API(register_gf_media) {
         const Json items = c.array("items");
         auto pending = std::make_shared<size_t>(0);
         auto worst = std::make_shared<unsigned>(0);
-        std::vector<std::pair<metadb_handle_ptr, Json>> jobs;
+        std::vector<std::tuple<metadb_handle_ptr, Json, Json>> jobs;
         for (const Json& it : items.items()) {
             const metadb_handle_ptr h = gf_handle(it["track"]);
             if (!h.is_valid()) continue;
-            Json set = it["set"].is_object() ? it["set"] : Json::object();
-            if (it["clearReplayGain"].as_bool())
-                for (const char* k : { "REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_ALBUM_GAIN", "REPLAYGAIN_ALBUM_PEAK" }) set.set(k, "");
-            jobs.push_back({ h, set });
+            const Json set = it["set"].is_object() ? it["set"] : Json::object();
+            const Json gain = it["replayGain"].is_object() ? it["replayGain"] : it["clearReplayGain"].as_bool() ? Json::object() : Json();
+            jobs.push_back({ h, set, gain });
         }
         if (jobs.empty()) return reply(Json::object().set("status", "done"));
         *pending = jobs.size();
-        for (auto& [h, set] : jobs)
-            write_tags(h, set, [pending, worst, reply](unsigned code) {
-                *worst = std::max(*worst, code);
-                if (--*pending == 0) reply(Json::object().set("status", *worst == 0 ? "done" : *worst == 1 ? "aborted" : "error"));
-            });
+        for (auto& [h, set, gain] : jobs)
+            write_tags(
+                h, set,
+                [pending, worst, reply](unsigned code) {
+                    *worst = std::max(*worst, code);
+                    if (--*pending == 0) reply(Json::object().set("status", *worst == 0 ? "done" : *worst == 1 ? "aborted" : "error"));
+                },
+                gain);
     });
     def_async("gf/art.embed", [](const Call& c, Reply reply) {
         const metadb_handle_ptr h = gf_handle(c["track"]);

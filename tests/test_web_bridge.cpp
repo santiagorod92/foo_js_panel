@@ -3,6 +3,7 @@
 #include "web/bridge.h"
 
 #include <cmath>
+#include <thread>
 
 using namespace jsp::web;
 
@@ -85,6 +86,25 @@ TEST("web bridge: async replies go through post once, an early throw is the repl
     CHECK_EQ(got[1]["code"].as_string(), std::string("NOT_FOUND"));
     CHECK_EQ(got[2]["success"].as_bool(true), false);
     CHECK_EQ(got[2]["code"].as_string(), std::string("LOCKED"));
+}
+
+TEST("web bridge: every call is timed per method, internal __ methods are not, slowest total first") {
+    def("test.timedFast", [](const Call&) { return Json::object(); });
+    def("test.timedSlow", [](const Call&) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return Json::object();
+    });
+    def("__test.internal", [](const Call&) { return Json::object(); });
+    for (int i = 0; i < 3; ++i) dispatch("test.timedFast", Json::object(), "", [](Json) {});
+    dispatch("test.timedSlow", Json::object(), "", [](Json) {});
+    dispatch("__test.internal", Json::object(), "", [](Json) {});
+    const auto timings = call_timings();
+    const auto find = [&](const std::string& name) { return std::find_if(timings.begin(), timings.end(), [&](const jsp::CallTiming& t) { return t.name == name; }); };
+    CHECK(find("test.timedFast") != timings.end());
+    CHECK_EQ(find("test.timedFast")->calls, 3LL);
+    CHECK(find("test.timedSlow")->maxMs >= 5.0);
+    CHECK(find("test.timedSlow") < find("test.timedFast"));
+    CHECK(find("__test.internal") == timings.end());
 }
 
 TEST("web bridge: Call reads numbers from strings, flags from numbers and falls back on wrong types") {
@@ -223,6 +243,7 @@ TEST("web bridge: the injected script names the platform and defines fb2k, its t
     CHECK(gf.find("app-region") != std::string::npos);
     CHECK(gf.find("'__window.drag'") != std::string::npos);
     CHECK(js.find("'__window.drag'") == std::string::npos);
+    CHECK(js.find("if (e.metaKey && !e.ctrlKey) Object.defineProperty(e, 'ctrlKey'") != std::string::npos);
 }
 
 TEST("web bridge: WebView2 gets the shared buffer events through its own chrome.webview, CSS drag and a late root") {

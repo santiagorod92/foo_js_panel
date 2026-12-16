@@ -5866,6 +5866,24 @@ int error_line(const std::string& message, const std::string& file) {
     return 0;
 }
 
+ErrorLocation error_location(const std::string& message, const std::string& mainFile, const std::vector<std::string>& files) {
+    ErrorLocation best;
+    std::size_t first = std::string::npos;
+    for (const std::string& f : files) {
+        if (f.empty()) continue;
+        for (std::size_t at = message.find(f + ":"); at != std::string::npos && at < first; at = message.find(f + ":", at + 1)) {
+            const std::size_t digits = at + f.size() + 1;
+            if (digits < message.size() && std::isdigit((unsigned char)message[digits])) {
+                first = at;
+                best = { f, std::atoi(message.c_str() + digits) };
+                break;
+            }
+        }
+    }
+    if (best.line > 0 && best.file != mainFile) return best;
+    return { mainFile, error_line(message, mainFile) };
+}
+
 std::size_t line_start(const std::string& utf8, int line) {
     std::size_t at = 0;
     for (int n = 1; n < line && at < utf8.size(); ++n) {
@@ -5948,7 +5966,7 @@ void JsEngine::paint(Canvas& canvas) {
     if (failed()) {
         canvas.fill_rect(all, kErrorBackground);
         canvas.set_font(font_spec("Segoe UI", 13, 0));
-        canvas.draw_text("JS Panel: script error\n\n" + m->error, Rect{ 8, 8, all.w - 16, all.h - 16 },
+        canvas.draw_text("JS Panel: script error (click to edit the script at this line)\n\n" + m->error, Rect{ 8, 8, all.w - 16, all.h - 16 },
                          pui::gfx::kWordWrap, kErrorText);
         return;
     }

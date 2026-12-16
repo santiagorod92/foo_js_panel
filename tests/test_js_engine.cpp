@@ -3100,6 +3100,27 @@ TEST("engine: source_files lists the script and everything it includes, for the 
     CHECK(e.source_files() == want);
 }
 
+TEST("editor: error_location points at the included file where the error happened, else the main script") {
+    t::FakeHost host;
+    host.files["/s/lib/helpers.js"] = "var a = 1;\nfunction explode() {\n  missingThing();\n}\n";
+    JsEngine e(host);
+    CHECK(!e.load("include('/s/lib/helpers.js');\nexplode();\n", "/s/main.js"));
+    const ErrorLocation inc = error_location(e.error(), "/s/main.js", e.source_files());
+    CHECK_EQ(inc.file, std::string("/s/lib/helpers.js"));
+    CHECK_EQ(inc.line, 3);
+    host.files["/s/lib/broken.js"] = "var ok = 1;\nvar x = ;\n";
+    JsEngine syntax(host);
+    CHECK(!syntax.load("var top = 1;\ninclude('/s/lib/broken.js');\n", "/s/main.js"));
+    const ErrorLocation bad = error_location(syntax.error(), "/s/main.js", syntax.source_files());
+    CHECK_EQ(bad.file, std::string("/s/lib/broken.js"));
+    CHECK_EQ(bad.line, 2);
+    JsEngine own(host);
+    CHECK(!own.load("var ok = 1;\n\nfunction boom() { undefinedThing(); }\nboom();\n", "/s/main.js"));
+    const ErrorLocation main = error_location(own.error(), "/s/main.js", own.source_files());
+    CHECK_EQ(main.file, std::string("/s/main.js"));
+    CHECK_EQ(main.line, 3);
+}
+
 TEST("editor: error_line reads the syntax check's line and a runtime stack's") {
     CHECK_EQ(error_line(check_syntax("var a = 1;\nvar b = ;\n", "x.js"), ""), 2);
     t::FakeHost host;

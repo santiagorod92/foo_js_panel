@@ -153,7 +153,8 @@ and an editor:
   the file; the first time a file is saved, its original is kept in `foo_js_panel/backups` in the
   profile. **Revert** goes back to the saved text. Edits to several files are kept until they're
   saved; closing the page with unsaved ones asks first on macOS (Windows asks through *Apply*).
-- **Diagnostics:** verbose logging, *Copy Diagnostics*, the log file and a link to report an issue.
+- **Diagnostics:** verbose logging, *Copy Diagnostics* (with the slowest panel callbacks and Web UI
+  calls), the log file and a link to report an issue.
 
 ## Works with Panels UI
 
@@ -298,6 +299,23 @@ only to its own window: every request must carry a cookie with a token made at e
 anything else gets *403*. The server stops with the Web UI's last window. The page's saved settings
 (`localStorage`) are copied once from the old `webui://app` address; the file
 `foo_js_panel/webui-origin-migrated` in the profile marks that it's done.
+
+**Web Panel:** the same template can also be one panel of a layout instead of the whole window: add
+the *Web Panel* element in the Default UI or Columns UI layout editor, or `$panel(<name>,Web Panel,…)`
+in a Panels UI skin, with any user interface. A template sees `window.getMode()` answer `panel` and
+the window calls (minimize, maximize, full screen, frame) do nothing there.
+
+With *Reload scripts when their files change* on, the Web UI and its panels reload when a file of the
+template changes, so a template can be edited in any editor. On macOS ⌘ shortcuts reach the page as
+Ctrl ones (`ctrlKey` is set), as templates written for Windows expect. Gatefold's `tags.write` writes
+ReplayGain values (`replayGain`) and clears them (`clearReplayGain`).
+
+**Caches:** decoded waveforms (`utils.GetWaveformAsync`, `GetWaveformAsyncV2` and the Web UI's
+waveform calls) are kept in `foo_js_panel/cache/waveforms` (2000 tracks), so a track is decoded once;
+a file that changes is decoded again. Plain GET requests from `fetch`, XMLHTTP,
+`utils.HTTPRequestAsync` and the Web UI's `net.fetch` whose answer allows caching (`Cache-Control:
+max-age`, `Expires`; not `no-store`, `no-cache`, cookies or authorization) are answered from
+`foo_js_panel/cache/http` until they expire. Both folders can be deleted at any time.
 
 ## Columns UI themes (Eole and others)
 
@@ -526,7 +544,8 @@ running, such as `on_playback_starting` from its own `fb.RunMainMenuCommand('Pla
 waits until the running code returns (inside a popup menu, dialog or `fb.DoDragDrop` they still
 run at once).
 
-A script error stops the script and the panel shows the message and stack. A script that runs
+A script error stops the script and the panel shows the message and stack; clicking it opens the
+editor at the failing line, in the file that failed (also a file the script `include`s). A script that runs
 for more than 5 s in one go is stopped (time spent in a popup menu or an input box doesn't count),
 and one runtime is capped at 512 MB.
 
@@ -572,10 +591,9 @@ warning), which is what to paste in an issue when a script doesn't work.
 7. **Beyond Spider Monkey Panel** (done: waveforms read by JS Panel itself, the `jsp:ui` widgets,
    typings and completion for writing scripts, the Waveform seekbar and Lyrics samples, package
    `.zip` import and export, Spider Monkey Panel 1.6's dynamic main menu commands).
-8. **Web UI** (in progress: foo_ui_webview2's `window.fb2k` and Gatefold's `window.gf` as a user
+8. **Web UI** (done: foo_ui_webview2's `window.fb2k` and Gatefold's `window.gf` as a user
    interface on Windows (WebView2, x64, ARM64 and x86) and macOS, so Gatefold 1.x and 2.x run on both,
-   and a template installer; next: the Web UI as a panel inside Default UI, Columns UI and Panels UI
-   layouts).
+   a template installer, and the Web Panel element for Default UI, Columns UI and Panels UI layouts).
 
 ## Reporting a problem
 
@@ -616,11 +634,12 @@ make mac-vm-mcp / make win11-arm-mcp ARCH=arm64ec   # the MCP server: every tool
 make mac-vm-webui  # the Web UI with tests/webui as its template: the window.fb2k bridge in the macOS VM, with a screenshot
 make mac-vm-webui-gf  # the same with tests/webui-gf: window.gf calls, then a theme update and its rollback
 make win11-arm-webui ARCH=arm64ec / make win11-arm-webui-gf ARCH=arm64ec   # both in the Windows 11 ARM VM (WebView2; also x64, x86)
+make mac-vm-webpanel / make win11-arm-webpanel ARCH=arm64ec   # a Web Panel next to a JS Panel in a Panels UI skin, and the template's hot reload
 make win11-arm-dragdrop ARCH=arm64ec  # a real mouse drag between two panels + the track clipboard in the VM
 make win11-arm-dragdrop-windowless ARCH=arm64ec  # the same drag onto a windowless panel (Panels UI's drop target)
 make mac-dragdrop  # the same in this Mac's foobar2000 (moves the pointer; needs Accessibility)
 make mac-reload / make win11-arm-reload ARCH=arm64ec   # a script edited on disk reloads by itself
-make win11-arm-editor ARCH=arm64ec   # the editor opens on a broken script's error line, with a screenshot
+make win11-arm-editor ARCH=arm64ec   # clicking a broken script's error opens the editor on its line, with a screenshot
 make mac-vm-windowless / make win11-arm-windowless ARCH=arm64ec   # a windowless JS Panel drawn by Panels UI, clicked and typed into
 make mac-jsp3 / make win11-arm-jsp3 ARCH=arm64ec   # a JScript Panel 3 style script, with a screenshot in the VM
 make mac-wsh / make win11-arm-wsh ARCH=arm64ec     # a WSH Panel Mod style script, with a screenshot in the VM

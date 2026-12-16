@@ -4,6 +4,7 @@
 #include "panel.h"
 #include "platform.h"
 #include "settings.h"
+#include "web/bridge.h"
 #include "quickjs.h"
 #include <algorithm>
 
@@ -97,6 +98,7 @@ std::string collect_diagnostics() {
     d.wineVersion = ui::wine_version();
     d.home = ui::home_dir();
     for (Panel* p : Panel::live()) d.panels.push_back(p->info());
+    d.webCalls = web::call_timings();
     d.verboseLogging = verbose_logging();
     d.components = installed_components();
     d.panelsUi = component_installed("foo_ui_panels");

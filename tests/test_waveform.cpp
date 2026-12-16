@@ -2,6 +2,8 @@
 #include "core/waveform.h"
 
 #include <cmath>
+#include <filesystem>
+#include <string>
 
 using namespace jsp;
 
@@ -60,4 +62,74 @@ TEST("waveform: average is the mean of each point's window peaks, and completed 
     WaveformBuilder unknown(4, 0);
     unknown.add(pcm.data(), pcm.size(), 1, rate);
     CHECK_EQ(unknown.completed(), 0);
+}
+
+namespace {
+
+CachedWaveform sample_wave(float scale) {
+    CachedWaveform w;
+    w.duration = 12.5;
+    w.sampleRate = 44100;
+    w.channels = 2;
+    w.wave.peaks = { 0.1f * scale, 0.5f * scale, 1.0f * scale };
+    w.wave.rms = { 0.05f, 0.2f, 0.4f };
+    w.wave.extremes = { -0.1f, 0.5f, -1.0f };
+    w.wave.average = { 0.0f, 0.1f, 0.2f };
+    return w;
+}
+
+std::string cache_dir(const char* name) {
+    const auto dir = std::filesystem::temp_directory_path() / name;
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    return dir.string();
+}
+
+}
+
+TEST("waveform cache: encode and decode round trip, truncated bytes are refused") {
+    const CachedWaveform w = sample_wave(1);
+    CachedWaveform back;
+    const std::string bytes = encode_waveform(w);
+    CHECK(decode_waveform(bytes, back));
+    CHECK(back.wave.peaks == w.wave.peaks);
+    CHECK(back.wave.average == w.wave.average);
+    CHECK_EQ(back.sampleRate, 44100u);
+    CHECK_EQ(back.channels, 2u);
+    CHECK(std::fabs(back.duration - 12.5) < 1e-9);
+    CHECK(!decode_waveform(bytes.substr(0, bytes.size() - 1), back));
+    CHECK(!decode_waveform("JSPWAVE0" + bytes.substr(8), back));
+}
+
+TEST("waveform cache: a second cache on the same folder reads what the first one wrote") {
+    const std::string dir = cache_dir("jsp-wave-cache-test");
+    {
+        WaveformCache a(dir);
+        a.put("track.flac|0|100", sample_wave(1));
+    }
+    WaveformCache b(dir);
+    CachedWaveform got;
+    CHECK(b.get("track.flac|0|100", got));
+    CHECK(got.wave.peaks == sample_wave(1).wave.peaks);
+    CHECK(!b.get("track.flac|0|200", got));
+    std::filesystem::remove_all(dir);
+}
+
+TEST("waveform cache: memory keeps the most recent entries, the folder keeps at most N files") {
+    const std::string dir = cache_dir("jsp-wave-cache-prune");
+    WaveformCache c(dir, 2, 3);
+    for (int i = 0; i < 5; ++i) c.put("k" + std::to_string(i), sample_wave((float)i));
+    int files = 0;
+    for (const auto& e : std::filesystem::directory_iterator(dir)) files += e.path().extension() == ".wave";
+    CHECK_EQ(files, 3);
+    CachedWaveform got;
+    CHECK(c.get("k4", got));
+    CHECK(std::fabs(got.wave.peaks[2] - 4.0f) < 1e-6f);
+    WaveformCache memoryOnly("", 2, 0);
+    memoryOnly.put("a", sample_wave(1));
+    memoryOnly.put("b", sample_wave(2));
+    memoryOnly.put("c", sample_wave(3));
+    CHECK(!memoryOnly.get("a", got));
+    CHECK(memoryOnly.get("c", got));
+    std::filesystem::remove_all(dir);
 }

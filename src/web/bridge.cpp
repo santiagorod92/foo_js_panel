@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <deque>
+#include <map>
 #include <set>
 #include <thread>
 #include <unordered_map>
@@ -24,6 +25,11 @@ struct Entry {
 std::unordered_map<std::string, Entry>& registry() {
     static std::unordered_map<std::string, Entry> r;
     return r;
+}
+
+std::map<std::string, CallTiming>& timings() {
+    static std::map<std::string, CallTiming> t;
+    return t;
 }
 
 std::vector<void (*)()>& registrars() {
@@ -169,7 +175,14 @@ void dispatch(const std::string& method, const Json& params, const std::string& 
     const Entry& e = it->second;
     const auto t0 = std::chrono::steady_clock::now();
     auto timed = [method, t0](const Json& r, const char* how) {
-        const long long ms = (long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        const double exact = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        const long long ms = (long long)exact;
+        if (method.rfind("__", 0) != 0) {
+            CallTiming& t = timings()[method];
+            t.calls++;
+            t.totalMs += exact;
+            t.maxMs = std::max(t.maxMs, exact);
+        }
         if (ms >= kSlowCallMs && method.rfind("__", 0) != 0) trace("slow " + std::string(how) + " " + method + ": " + std::to_string(ms) + " ms, " + std::to_string(r.dump().size() / 1024) + " KB");
     };
     if (e.sync) {
@@ -193,6 +206,16 @@ void dispatch(const std::string& method, const Json& params, const std::string& 
         return Json();
     });
     if (!early.is_null()) reply(std::move(early));
+}
+
+std::vector<CallTiming> call_timings() {
+    std::vector<CallTiming> out;
+    for (const auto& [name, t] : timings()) {
+        out.push_back(t);
+        out.back().name = name;
+    }
+    std::sort(out.begin(), out.end(), [](const CallTiming& a, const CallTiming& b) { return a.totalMs > b.totalMs; });
+    return out;
 }
 
 Registrar::Registrar(void (*fn)()) { registrars().push_back(fn); }
@@ -371,7 +394,11 @@ std::string bridge_script(std::string_view platform, std::string_view transport,
   host.on('__sharedbuffer', ({ url, info }) => { buffer(url).then((ab) => { if (!ab) return; const ev = { additionalData: info, getBuffer: () => ab }; for (const f of sbl) { try { f(ev); } catch (e) { console.error(e); } } }); });
 )JS";
     }
-    js += R"JS(  const mark = () => document.documentElement.classList.add('platform-' + (host.platform === 'macos' ? 'mac' : host.platform));
+    js += R"JS(  if (host.platform === 'macos') {
+    const asCtrl = (e) => { if (e.metaKey && !e.ctrlKey) Object.defineProperty(e, 'ctrlKey', { value: true }); };
+    for (const type of ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup', 'wheel']) addEventListener(type, asCtrl, true);
+  }
+  const mark = () => document.documentElement.classList.add('platform-' + (host.platform === 'macos' ? 'mac' : host.platform));
   if (document.documentElement) mark();
   else new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); mark(); } }).observe(document, { childList: true });
 })();)JS";
