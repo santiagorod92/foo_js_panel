@@ -3,6 +3,15 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.18.2](https://github.com/santiagorod92/foo_js_panel/compare/v1.18.1...v1.18.2) (2026-12-16)
+
+### Fixed
+- **No duplicate Navidrome tracks with the server in the Media Library** (macOS, foobar2000 2.26.4
+  or newer, foo_navidrome 1.50 or newer): when the Media Library has a `navidrome://` folder,
+  `fb.GetLibraryItems()` and the Web UI templates (Gatefold) use only the library's copy instead
+  of also adding the server's tracks, which doubled the library. The server's list also waits for
+  the Media Library to finish loading, so it is no longer announced twice at startup.
+
 ## [1.18.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.18.0...v1.18.1) (2026-12-16)
 
 ### Fixed
