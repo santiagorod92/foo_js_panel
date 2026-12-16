@@ -2,6 +2,7 @@
 #include "core/waveform.h"
 #include "web/bridge.h"
 
+#include <algorithm>
 #include <cmath>
 #include <thread>
 
