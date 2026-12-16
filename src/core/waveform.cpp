@@ -159,13 +159,7 @@ bool decode_waveform(const std::string& bytes, CachedWaveform& w) {
 }
 
 WaveformCache::WaveformCache(std::string dir, std::size_t memoryEntries, std::size_t files)
-    : m_dir(std::move(dir)), m_memoryEntries(std::max<std::size_t>(1, memoryEntries)), m_files(files) {}
-
-std::string WaveformCache::file_for(const std::string& key) const {
-    char name[32];
-    std::snprintf(name, sizeof name, "%016llx.wave", fnv1a(key));
-    return m_dir.empty() ? std::string() : fs_utf8(fs_path(m_dir) / name);
-}
+    : m_disk(std::move(dir), ".wave", files), m_memoryEntries(std::max<std::size_t>(1, memoryEntries)) {}
 
 void WaveformCache::remember(const std::string& key, const CachedWaveform& w) {
     auto it = m_index.find(key);
@@ -186,15 +180,9 @@ bool WaveformCache::get(const std::string& key, CachedWaveform& out) {
         out = it->second->second;
         return true;
     }
-    const std::string file = file_for(key);
-    if (file.empty()) return false;
-    const std::string bytes = read_file(file);
-    const std::size_t keyAt = bytes.find('\n');
-    if (keyAt == std::string::npos || bytes.compare(0, keyAt, key) != 0) return false;
+    std::string bytes;
     CachedWaveform w;
-    if (!decode_waveform(bytes.substr(keyAt + 1), w)) return false;
-    std::error_code ec;
-    std::filesystem::last_write_time(fs_path(file), std::filesystem::file_time_type::clock::now(), ec);
+    if (!m_disk.read(key, bytes) || !decode_waveform(bytes, w)) return false;
     remember(key, w);
     out = std::move(w);
     return true;
@@ -203,28 +191,7 @@ bool WaveformCache::get(const std::string& key, CachedWaveform& out) {
 void WaveformCache::put(const std::string& key, const CachedWaveform& w) {
     std::lock_guard<std::mutex> lock(m_lock);
     remember(key, w);
-    const std::string file = file_for(key);
-    if (file.empty() || key.find('\n') != std::string::npos) return;
-    std::error_code ec;
-    std::filesystem::create_directories(fs_path(m_dir), ec);
-    const std::string temp = file + ".tmp";
-    if (!write_file(temp, key + "\n" + encode_waveform(w))) return;
-    std::filesystem::rename(fs_path(temp), fs_path(file), ec);
-    if (ec) std::filesystem::remove(fs_path(temp), ec);
-    prune();
-}
-
-void WaveformCache::prune() {
-    std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> found;
-    std::error_code ec;
-    for (auto it = std::filesystem::directory_iterator(fs_path(m_dir), ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-        if (it->path().extension() != ".wave") continue;
-        std::error_code e2;
-        found.emplace_back(it->last_write_time(e2), it->path());
-    }
-    if (found.size() <= m_files) return;
-    std::sort(found.begin(), found.end());
-    for (std::size_t i = 0; i < found.size() - m_files; ++i) std::filesystem::remove(found[i].second, ec);
+    m_disk.write(key, encode_waveform(w));
 }
 
 }

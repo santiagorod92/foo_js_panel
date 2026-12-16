@@ -1,4 +1,5 @@
 #include "web/host.h"
+#include "core/disk_store.h"
 #include "core/fs_util.h"
 #include "core/log.h"
 #include "core/packages.h"
@@ -131,6 +132,31 @@ void serve_image_file(const std::string& url, std::function<void(Response)> done
     }).detach();
 }
 
+constexpr long long kArtCacheSeconds = 7 * 24 * 3600;
+
+DiskStore& art_store() {
+    static DiskStore store(join_path(join_path(join_path(profile_dir(), "foo_js_panel"), "cache"), "art"), ".art", 3000);
+    return store;
+}
+
+long long unix_seconds() { return (long long)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
+
+bool cached_art(const std::string& key, Response& r) {
+    std::string bytes;
+    if (!art_store().read(key, bytes)) return false;
+    const std::size_t a = bytes.find('\n'), b = a == std::string::npos ? a : bytes.find('\n', a + 1), c = b == std::string::npos ? b : bytes.find('\n', b + 1);
+    if (c == std::string::npos || unix_seconds() - std::atoll(bytes.c_str()) > kArtCacheSeconds) return false;
+    r.etag = bytes.substr(a + 1, b - a - 1);
+    r.mime = bytes.substr(b + 1, c - b - 1);
+    r.body = bytes.substr(c + 1);
+    r.cache = "max-age=86400";
+    return !r.body.empty();
+}
+
+void keep_art(const std::string& key, const Response& r) {
+    art_store().write(key, std::to_string(unix_seconds()) + "\n" + r.etag + "\n" + r.mime + "\n" + r.body);
+}
+
 void serve_artwork(const std::string& url, const std::string& ifNoneMatch, std::function<void(Response)> done) {
     auto q = url_query(url);
     std::string path = q["path"];
@@ -144,7 +170,17 @@ void serve_artwork(const std::string& url, const std::string& ifNoneMatch, std::
     else if (type == "artist") g = album_art_ids::artist;
     else if (type != "front" && type != "cover_front") return done(respond(400));
     if (path.empty()) return done(respond(400));
-    std::thread([path, g, maxSize, ifNoneMatch, done = std::move(done)] {
+    const bool remote = path.rfind("file://", 0) != 0 && path.find("://") != std::string::npos;
+    const std::string key = path + "|" + type + "|" + std::to_string(maxSize);
+    std::thread([path, g, maxSize, ifNoneMatch, remote, key, done = std::move(done)] {
+        Response cached;
+        if (remote && cached_art(key, cached)) {
+            if (!ifNoneMatch.empty() && ifNoneMatch == cached.etag) {
+                cached.status = 304;
+                cached.body.clear();
+            }
+            return done(std::move(cached));
+        }
         std::string bytes;
         try {
             metadb_handle_ptr h = handle_from(path);
@@ -170,6 +206,7 @@ void serve_artwork(const std::string& url, const std::string& ifNoneMatch, std::
             return done(std::move(r));
         }
         r.body = scale_image(bytes, maxSize, r.mime);
+        if (remote) keep_art(key, r);
         done(std::move(r));
     }).detach();
 }
@@ -600,6 +637,64 @@ std::string scale_image(const std::string& bytes, int maxSize, std::string& mime
     return pui::mcp::png(px.pargb.data(), px.w, px.h);
 }
 
+struct PageLoad {
+    std::mutex lock;
+    double first = 0, slowest = 0, waited = 0;
+    int files = 0, unchanged = 0;
+    std::size_t bytes = 0;
+};
+
+PageLoad& page_load() {
+    static PageLoad p;
+    return p;
+}
+
+double g_hostStarted = 0;
+
+void note_page_file(double asked, std::size_t bytes, bool unchanged) {
+    PageLoad& p = page_load();
+    std::lock_guard<std::mutex> lock(p.lock);
+    if (!p.files || asked < p.first) p.first = asked;
+    ++p.files;
+    p.unchanged += unchanged;
+    p.bytes += bytes;
+    p.slowest = std::max(p.slowest, now_ms() - asked);
+}
+
+void note_page_wait(double ms) {
+    PageLoad& p = page_load();
+    std::lock_guard<std::mutex> lock(p.lock);
+    p.waited = std::max(p.waited, ms);
+}
+
+void page_loaded(const std::string& window) {
+    PageLoad& p = page_load();
+    std::lock_guard<std::mutex> lock(p.lock);
+    if (!p.files) return;
+    const auto ms = [](double v) { return std::to_string((long long)(v + 0.5)) + " ms"; };
+    std::string line = "[" + window + "] page loaded in " + ms(now_ms() - p.first);
+    if (g_hostStarted > 0) line += ", " + ms(now_ms() - g_hostStarted) + " after the host started";
+    line += ": " + std::to_string(p.files) + " files (" + std::to_string(p.unchanged) + " unchanged), " + std::to_string(p.bytes / 1024) +
+            " KB, slowest " + ms(p.slowest);
+    if (p.waited > 0) line += ", main thread wait up to " + ms(p.waited);
+    log::info("web", line);
+    g_hostStarted = 0;
+    p.first = p.slowest = p.waited = 0;
+    p.files = p.unchanged = 0;
+    p.bytes = 0;
+}
+
+std::string file_etag(const std::string& file) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(fs_path(file), ec);
+    if (ec) return {};
+    const auto time = std::filesystem::last_write_time(fs_path(file), ec);
+    if (ec) return {};
+    char tag[64];
+    std::snprintf(tag, sizeof tag, "\"%llx-%llx\"", (unsigned long long)size, (unsigned long long)time.time_since_epoch().count());
+    return tag;
+}
+
 void serve(const std::string& url, const std::string& ifNoneMatch, std::function<void(Response)> done) {
     if (url.rfind("fb2k://artwork", 0) == 0) return serve_artwork(url, ifNoneMatch, std::move(done));
     const std::string path = url_path(url);
@@ -620,12 +715,20 @@ void serve(const std::string& url, const std::string& ifNoneMatch, std::function
     }
     std::string file;
     if (!resolve_page(root, path, file)) return done(respond(403));
-    std::thread([file, done = std::move(done)] {
+    const double asked = now_ms();
+    std::thread([file, ifNoneMatch, asked, done = std::move(done)] {
         std::error_code ec;
         if (!std::filesystem::is_regular_file(fs_path(file), ec)) return done(respond(404));
         Response r;
-        r.body = read_file(file);
         r.mime = mime_for(file);
+        r.etag = file_etag(file);
+        if (!r.etag.empty() && r.etag == ifNoneMatch) {
+            r.status = 304;
+            note_page_file(asked, 0, true);
+            return done(std::move(r));
+        }
+        r.body = read_file(file);
+        note_page_file(asked, r.body.size(), false);
         done(std::move(r));
     }).detach();
 }
@@ -743,6 +846,7 @@ void start() {
     set_trace([](const std::string& line) { log::info("web", line); });
     register_all();
     g_rootKnown = false;
+    g_hostStarted = now_ms();
     g_tick = fb2k::registerTimer(0.1, [] { playback_tick(); });
     g_watch = fb2k::registerTimer(1.0, [] { watch_template(); });
     log::info("web", "host started, " + std::to_string(method_names().size()) + " methods, template " +

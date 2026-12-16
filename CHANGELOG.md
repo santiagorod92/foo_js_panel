@@ -3,6 +3,19 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.18.3](https://github.com/santiagorod92/foo_js_panel/compare/v1.18.2...v1.18.3) (2026-12-16)
+
+### Changed
+- **Web UI (Gatefold) opens faster.** The template's files are revalidated instead of downloaded
+  again at every start, and album art of streamed tracks (Navidrome) is kept, already resized, so the
+  album grid doesn't ask the server for every cover again.
+
+### Fixed
+- Navidrome tracks that aren't in the Media Library were never seen as library tracks by
+  `fb.IsMetadbInMediaLibrary`, `fb.GetLibraryRelativePath` and the Web UI's `inLibrary`.
+- Web UI: rating a Navidrome track from a template now sets the rating on the server instead of
+  failing to write the file.
+
 ## [1.18.2](https://github.com/santiagorod92/foo_js_panel/compare/v1.18.1...v1.18.2) (2026-12-16)
 
 ### Fixed

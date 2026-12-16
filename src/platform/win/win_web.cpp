@@ -280,9 +280,11 @@ public:
         view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>([me = id](ICoreWebView2* v, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
             BOOL ok = FALSE;
             a->get_IsSuccess(&ok);
-            if (ok)
+            if (ok) {
                 for (auto& x : live())
                     if (x->id == me) x->restored();
+                page_loaded(me);
+            }
             if (!ok) {
                 COREWEBVIEW2_WEB_ERROR_STATUS status;
                 a->get_WebErrorStatus(&status);

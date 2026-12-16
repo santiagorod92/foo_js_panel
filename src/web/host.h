@@ -76,6 +76,8 @@ metadb_handle_list gf_handles(const Json& refs);
 std::string gf_art_url(const metadb_handle_ptr& h, const std::string& type = "front");
 
 void serve(const std::string& url, const std::string& ifNoneMatch, std::function<void(Response)> done);
+void note_page_wait(double ms);
+void page_loaded(const std::string& window);
 void put_pcm(const std::string& id, std::string bytes);
 std::string take_pcm(const std::string& id);
 

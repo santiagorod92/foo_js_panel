@@ -1,4 +1,5 @@
 #pragma once
+#include "disk_store.h"
 #include "js_engine.h"
 #include <cstddef>
 #include <list>
@@ -24,11 +25,9 @@ private:
         HttpResponse response;
     };
     static std::string key_of(const HttpRequest& r);
-    std::string file_for(const std::string& key) const;
     void remember(const std::string& key, const Entry& e);
-    void prune();
-    std::string m_dir;
-    std::size_t m_memoryBytes, m_files, m_maxEntry, m_used = 0;
+    DiskStore m_disk;
+    std::size_t m_memoryBytes, m_maxEntry, m_used = 0;
     std::mutex m_lock;
     std::list<std::pair<std::string, Entry>> m_recent;
     std::map<std::string, std::list<std::pair<std::string, Entry>>::iterator> m_index;

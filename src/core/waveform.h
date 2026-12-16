@@ -1,4 +1,5 @@
 #pragma once
+#include "disk_store.h"
 #include <cstddef>
 #include <cstdint>
 #include <list>
@@ -50,11 +51,9 @@ public:
     void put(const std::string& key, const CachedWaveform& w);
 
 private:
-    std::string file_for(const std::string& key) const;
     void remember(const std::string& key, const CachedWaveform& w);
-    void prune();
-    std::string m_dir;
-    std::size_t m_memoryEntries, m_files;
+    DiskStore m_disk;
+    std::size_t m_memoryEntries;
     std::mutex m_lock;
     std::list<std::pair<std::string, CachedWaveform>> m_recent;
     std::map<std::string, std::list<std::pair<std::string, CachedWaveform>>::iterator> m_index;

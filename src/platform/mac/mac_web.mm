@@ -118,7 +118,11 @@ void serve_page(const PageRequest& req, std::function<void(Response)> done) {
     const std::string url = g_pages.origin() + req.target;
     auto it = req.headers.find("if-none-match");
     const std::string etag = it == req.headers.end() ? std::string() : it->second;
-    dispatch_async(dispatch_get_main_queue(), ^{ serve(url, etag, done); });
+    const double queued = now_ms();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        note_page_wait(now_ms() - queued);
+        serve(url, etag, done);
+    });
 }
 
 void start_pages() {
@@ -721,7 +725,10 @@ static Json body_json(WKScriptMessage* msg) {
 }
 - (void)webView:(WKWebView*)wv didFinishNavigation:(WKNavigation*)nav {
     MacWebWindow* w = window_for(wv);
-    if (w && our_page(wv.URL.scheme, wv.URL.host, wv.URL.port.integerValue) && ![wv.URL.scheme isEqualToString:kScheme]) w->restored();
+    if (w && our_page(wv.URL.scheme, wv.URL.host, wv.URL.port.integerValue) && ![wv.URL.scheme isEqualToString:kScheme]) {
+        w->restored();
+        page_loaded(w->id);
+    }
 }
 - (WKWebView*)webView:(WKWebView*)wv createWebViewWithConfiguration:(WKWebViewConfiguration*)c forNavigationAction:(WKNavigationAction*)a windowFeatures:(WKWindowFeatures*)f {
     if (a.request.URL) [NSWorkspace.sharedWorkspace openURL:a.request.URL];

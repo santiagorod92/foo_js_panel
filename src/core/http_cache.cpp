@@ -83,7 +83,7 @@ bool http_cacheable_request(const HttpRequest& r) {
 }
 
 HttpCache::HttpCache(std::string dir, std::size_t memoryBytes, std::size_t files, std::size_t maxEntry)
-    : m_dir(std::move(dir)), m_memoryBytes(memoryBytes), m_files(files), m_maxEntry(maxEntry) {}
+    : m_disk(std::move(dir), ".http", files), m_memoryBytes(memoryBytes), m_maxEntry(maxEntry) {}
 
 std::string HttpCache::key_of(const HttpRequest& r) {
     std::vector<std::string> headers;
@@ -92,12 +92,6 @@ std::string HttpCache::key_of(const HttpRequest& r) {
     std::string key = r.url;
     for (const auto& h : headers) key += "\t" + h;
     return key;
-}
-
-std::string HttpCache::file_for(const std::string& key) const {
-    char name[32];
-    std::snprintf(name, sizeof name, "%016llx.http", fnv1a(key));
-    return m_dir.empty() ? std::string() : fs_utf8(fs_path(m_dir) / name);
 }
 
 void HttpCache::remember(const std::string& key, const Entry& e) {
@@ -127,16 +121,13 @@ bool HttpCache::get(const HttpRequest& r, double now, HttpResponse& out) {
         out = it->second->second.response;
         return true;
     }
-    const std::string file = file_for(key);
-    if (file.empty()) return false;
-    const std::string bytes = read_file(file);
-    std::size_t at = bytes.find('\n');
-    if (at == std::string::npos || bytes.compare(0, at, key) != 0) return false;
+    std::string bytes;
+    if (!m_disk.read(key, bytes)) return false;
     Entry e;
     char* end = nullptr;
-    e.expires = std::strtod(bytes.c_str() + at + 1, &end);
+    e.expires = std::strtod(bytes.c_str(), &end);
     if (!end || *end != '\n' || e.expires <= now) return false;
-    at = (std::size_t)(end - bytes.c_str()) + 1;
+    std::size_t at = (std::size_t)(end - bytes.c_str()) + 1;
     e.response.status = std::atoi(bytes.c_str() + at);
     at = bytes.find('\n', at);
     while (at != std::string::npos && at + 1 < bytes.size() && bytes[at + 1] != '\n') {
@@ -164,34 +155,13 @@ void HttpCache::put(const HttpRequest& r, const HttpResponse& response, double n
     const std::string key = key_of(r);
     std::lock_guard<std::mutex> lock(m_lock);
     remember(key, e);
-    const std::string file = file_for(key);
-    if (file.empty() || key.find('\n') != std::string::npos) return;
     char head[64];
     std::snprintf(head, sizeof head, "%.0f\n%d\n", e.expires, response.status);
-    std::string bytes = key + "\n" + head;
+    std::string bytes = head;
     for (const auto& [k, v] : response.headers)
         if (k.find_first_of("\t\n") == std::string::npos && v.find('\n') == std::string::npos) bytes += k + "\t" + v + "\n";
     bytes += "\n" + response.text;
-    std::error_code ec;
-    std::filesystem::create_directories(fs_path(m_dir), ec);
-    const std::string temp = file + ".tmp";
-    if (!write_file(temp, bytes)) return;
-    std::filesystem::rename(fs_path(temp), fs_path(file), ec);
-    if (ec) std::filesystem::remove(fs_path(temp), ec);
-    prune();
-}
-
-void HttpCache::prune() {
-    std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> found;
-    std::error_code ec;
-    for (auto it = std::filesystem::directory_iterator(fs_path(m_dir), ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
-        if (it->path().extension() != ".http") continue;
-        std::error_code e2;
-        found.emplace_back(it->last_write_time(e2), it->path());
-    }
-    if (found.size() <= m_files) return;
-    std::sort(found.begin(), found.end());
-    for (std::size_t i = 0; i < found.size() - m_files; ++i) std::filesystem::remove(found[i].second, ec);
+    m_disk.write(key, bytes);
 }
 
 }
