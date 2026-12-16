@@ -312,7 +312,9 @@ ReplayGain values (`replayGain`) and clears them (`clearReplayGain`).
 
 **Caches:** decoded waveforms (`utils.GetWaveformAsync`, `GetWaveformAsyncV2` and the Web UI's
 waveform calls) are kept in `foo_js_panel/cache/waveforms` (2000 tracks), so a track is decoded once;
-a file that changes is decoded again. Plain GET requests from `fetch`, XMLHTTP,
+a file that changes is decoded again. The Web UI decodes one waveform per window at a time: asking for
+another track's cancels the one still decoding (with a streamed track, that's a whole download that
+would compete with playback), and two requests for the same track share one decode. Plain GET requests from `fetch`, XMLHTTP,
 `utils.HTTPRequestAsync` and the Web UI's `net.fetch` whose answer allows caching (`Cache-Control:
 max-age`, `Expires`; not `no-store`, `no-cache`, cookies or authorization) are answered from
 `foo_js_panel/cache/http` until they expire. Both folders can be deleted at any time.

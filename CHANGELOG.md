@@ -3,6 +3,15 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.18.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.18.0...v1.18.1) (2026-12-16)
+
+### Fixed
+- Web UI (Gatefold): skipping through streamed tracks (Navidrome and other remote files) no longer
+  slows playback down. Drawing a track's waveform means reading the whole file, and each skip used to
+  start another full download that kept running after the track had changed, so on a slow connection
+  several of them competed with the song that was playing. Now a new track cancels the previous
+  waveform still being read, and two requests for the same track share one read.
+
 ## [1.18.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.17.3...v1.18.0) (2026-12-16)
 
 ### Highlights

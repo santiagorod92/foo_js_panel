@@ -1,14 +1,18 @@
 #include "web/host.h"
 #include "core/panel.h"
+#include "core/log.h"
 #include "core/waveform.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 #include <cstdlib>
 
 namespace jsp::web {
@@ -95,6 +99,115 @@ void decode(const metadb_handle_ptr& h, double start, double end, bool mono, Dec
 std::mutex g_pcmLock;
 std::map<std::string, std::shared_ptr<abort_callback_impl>> g_pcmTasks;
 int g_taskSeq = 0;
+
+using WaveDone = std::function<void(const CachedWaveform* wave, const std::string& code, const std::string& message)>;
+
+struct WaveJob {
+    abort_callback_impl abort;
+    std::string track;
+    std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+    bool counted = true;
+    std::vector<std::pair<std::string, WaveDone>> waiters;
+};
+
+std::mutex g_waveLock;
+std::map<std::string, std::shared_ptr<WaveJob>> g_waveJobs;
+std::map<std::string, std::string> g_waveLatest;
+int g_waveRunning = 0;
+
+void finish_wave(const std::string& key, const std::shared_ptr<WaveJob>& job, const CachedWaveform* wave, std::string code,
+                 const std::string& message) {
+    std::vector<std::pair<std::string, WaveDone>> waiters;
+    int running = 0;
+    if (!wave && job->abort.is_aborting()) code = "ABORTED";
+    {
+        std::lock_guard<std::mutex> lock(g_waveLock);
+        if (job->counted) {
+            job->counted = false;
+            g_waveRunning--;
+        }
+        running = g_waveRunning;
+        waiters.swap(job->waiters);
+        auto it = g_waveJobs.find(key);
+        if (it != g_waveJobs.end() && it->second == job) g_waveJobs.erase(it);
+    }
+    const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - job->started).count();
+    log::info("web", "waveform " + (wave ? std::string("decoded") : code) + " in " + std::to_string(ms) + " ms, " + std::to_string(running) +
+                         " decoding: " + job->track);
+    for (auto& w : waiters) w.second(wave, code, message);
+}
+
+void waveform_job(const metadb_handle_ptr& h, int points, const std::string& key, const std::string& window, WaveDone done) {
+    std::vector<WaveDone> superseded;
+    std::shared_ptr<WaveJob> job;
+    bool start = false;
+    {
+        std::lock_guard<std::mutex> lock(g_waveLock);
+        const std::string previous = g_waveLatest[window];
+        g_waveLatest[window] = key;
+        auto old = previous == key ? g_waveJobs.end() : g_waveJobs.find(previous);
+        if (old != g_waveJobs.end()) {
+            auto& ws = old->second->waiters;
+            for (auto it = ws.begin(); it != ws.end();) {
+                if (it->first == window) {
+                    superseded.push_back(std::move(it->second));
+                    it = ws.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            if (ws.empty()) {
+                old->second->abort.abort();
+                if (old->second->counted) {
+                    old->second->counted = false;
+                    g_waveRunning--;
+                }
+                log::info("web", "waveform aborted: " + old->second->track);
+                g_waveJobs.erase(old);
+            }
+        }
+        auto& slot = g_waveJobs[key];
+        if (!slot) {
+            slot = std::make_shared<WaveJob>();
+            slot->track = h->get_path();
+            start = true;
+            g_waveRunning++;
+            log::info("web", "waveform decoding, " + std::to_string(g_waveRunning) + " at once: " + slot->track);
+        }
+        slot->waiters.emplace_back(window, std::move(done));
+        job = slot;
+    }
+    for (auto& s : superseded) s(nullptr, "ABORTED", "another track's waveform was asked for");
+    if (!start) return;
+    const double length = h->get_length();
+    std::thread([h, points, length, key, job] {
+        try {
+            WaveformBuilder builder(points, length);
+            input_decoder::ptr dec = open_decoder(h, job->abort);
+            audio_chunk_impl chunk;
+            std::vector<float> samples;
+            size_t frames = 0;
+            unsigned rate = 0, chans = 0;
+            while (dec->run(chunk, job->abort)) {
+                const audio_sample* d = chunk.get_data();
+                samples.assign(d, d + chunk.get_used_size());
+                builder.add(samples.data(), chunk.get_sample_count(), chunk.get_channels(), chunk.get_sample_rate());
+                frames += chunk.get_sample_count();
+                rate = chunk.get_sample_rate();
+                chans = chunk.get_channels();
+            }
+            const CachedWaveform w{ builder.finish(), rate ? (double)frames / rate : length, rate, chans };
+            jsp::waveform_cache().put(key, w);
+            finish_wave(key, job, &w, {}, {});
+        } catch (const exception_aborted&) {
+            finish_wave(key, job, nullptr, "ABORTED", "aborted");
+        } catch (const Error& e) {
+            finish_wave(key, job, nullptr, e.code, e.message);
+        } catch (const std::exception& e) {
+            finish_wave(key, job, nullptr, "DECODE_FAILED", e.what());
+        }
+    }).detach();
+}
 
 
 struct SpectrumSub {
@@ -301,35 +414,14 @@ JSP_WEB_API(register_audio) {
         const std::string taskId = "wave_" + std::to_string(++g_taskSeq);
         Json pending = base;
         reply(pending.set("status", "pending").set("cached", false).set("taskId", taskId));
-        const double length = h->get_length();
-        std::thread([=] {
-            abort_callback_dummy abort;
-            try {
-                WaveformBuilder builder(res, length);
-                input_decoder::ptr dec = open_decoder(h, abort);
-                audio_chunk_impl chunk;
-                std::vector<float> samples;
-                size_t frames = 0;
-                unsigned rate = 0, chans = 0;
-                while (dec->run(chunk, abort)) {
-                    const audio_sample* d = chunk.get_data();
-                    samples.assign(d, d + chunk.get_used_size());
-                    builder.add(samples.data(), chunk.get_sample_count(), chunk.get_channels(), chunk.get_sample_rate());
-                    frames += chunk.get_sample_count();
-                    rate = chunk.get_sample_rate();
-                    chans = chunk.get_channels();
-                }
-                const CachedWaveform raw{ builder.finish(), rate ? (double)frames / rate : length, rate, chans };
-                jsp::waveform_cache().put(key, raw);
-                post([=] {
-                    emit("audio:fullWaveformReady", wave_result(base, raw, method, db, isSigned, false, taskId));
-                });
-            } catch (const Error& e) {
-                emit("audio:fullWaveformFailed", Json::object().set("taskId", taskId).set("path", path).set("error", e.message).set("code", e.code));
-            } catch (const std::exception& e) {
-                emit("audio:fullWaveformFailed", Json::object().set("taskId", taskId).set("path", path).set("error", e.what()).set("code", "UNKNOWN_ERROR"));
+        waveform_job(h, res, key, c.window(), [=](const CachedWaveform* w, const std::string& code, const std::string& message) {
+            if (w) {
+                const CachedWaveform raw = *w;
+                post([=] { emit("audio:fullWaveformReady", wave_result(base, raw, method, db, isSigned, false, taskId)); });
+            } else {
+                post([=] { emit("audio:fullWaveformFailed", Json::object().set("taskId", taskId).set("path", path).set("error", message).set("code", code)); });
             }
-        }).detach();
+        });
     });
 
     def("audio.decodePcm", [](const Call& c) {
@@ -410,7 +502,6 @@ JSP_WEB_API(register_gf_audio) {
         const metadb_handle_ptr h = gf_handle(c["track"]);
         if (!h.is_valid()) fail("INVALID_PARAMS", "no track");
         const int points = (int)std::clamp(c.integer("points", 1000), 16LL, 10000LL);
-        const double length = h->get_length();
         const std::string key = jsp::waveform_key(h, points, 0, 0);
         const auto peaks_reply = [](const CachedWaveform& w) {
             Json peaks = Json::array();
@@ -419,32 +510,9 @@ JSP_WEB_API(register_gf_audio) {
         };
         CachedWaveform hit;
         if (jsp::waveform_cache().get(key, hit)) return reply(peaks_reply(hit));
-        std::thread([h, points, length, key, peaks_reply, reply] {
-            abort_callback_dummy abort;
-            try {
-                WaveformBuilder builder(points, length);
-                input_decoder::ptr dec = open_decoder(h, abort);
-                audio_chunk_impl chunk;
-                std::vector<float> samples;
-                size_t frames = 0;
-                unsigned rate = 0, chans = 0;
-                while (dec->run(chunk, abort)) {
-                    const audio_sample* d = chunk.get_data();
-                    samples.assign(d, d + chunk.get_used_size());
-                    builder.add(samples.data(), chunk.get_sample_count(), chunk.get_channels(), chunk.get_sample_rate());
-                    frames += chunk.get_sample_count();
-                    rate = chunk.get_sample_rate();
-                    chans = chunk.get_channels();
-                }
-                const CachedWaveform w{ builder.finish(), rate ? (double)frames / rate : length, rate, chans };
-                jsp::waveform_cache().put(key, w);
-                reply(peaks_reply(w));
-            } catch (const Error& e) {
-                reply(error_envelope(e));
-            } catch (const std::exception& e) {
-                reply(error_envelope("DECODE_FAILED", e.what()));
-            }
-        }).detach();
+        waveform_job(h, points, key, c.window(), [peaks_reply, reply](const CachedWaveform* w, const std::string& code, const std::string& message) {
+            reply(w ? peaks_reply(*w) : error_envelope(code, message));
+        });
     });
     def_async("gf/audio.decodePcm", [](const Call& c, Reply reply) {
         const metadb_handle_ptr h = gf_handle(c["track"]);
