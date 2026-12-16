@@ -1364,7 +1364,7 @@ metadb_handle_list navidrome_library_items() {
     return lib.tracks;
 }
 
-bool in_navidrome_library(const metadb_handle_ptr& h) { return h.is_valid() && in_navidrome_library(h); }
+bool in_navidrome_library(const metadb_handle_ptr& h) { return h.is_valid() && navidrome_library().members.count(h.get_ptr()) > 0; }
 
 void on_navidrome_library(std::function<void(metadb_handle_list_cref)> fn) { navidrome_library().listeners.push_back(std::move(fn)); }
 
