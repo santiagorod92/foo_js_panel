@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <thread>
 #include <unordered_set>
@@ -77,6 +78,7 @@ struct NavidromeLibrary {
     metadb_handle_list tracks;
     std::unordered_set<const metadb_handle*> members;
     std::vector<std::function<void(metadb_handle_list_cref)>> listeners;
+    bool skipLogged = false;
 };
 
 NavidromeLibrary& navidrome_library() {
@@ -1293,9 +1295,31 @@ TrackPtr Panel::now_playing() {
     return playback_control::get()->get_now_playing(h) ? wrap(h) : nullptr;
 }
 
+static bool media_library_has_navidrome() {
+    struct Finder : library_manager::enum_callback {
+        bool found = false;
+        bool on_item(const metadb_handle_ptr& h) override {
+            found = std::strncmp(h->get_path(), "navidrome://", 12) == 0;
+            return !found;
+        }
+    } finder;
+    library_manager::get()->enum_items(finder);
+    return finder.found;
+}
+
+static bool media_library_ready() {
+    library_manager_v4::ptr v4;
+    return !library_manager::get()->cast(v4) || v4->is_initialized();
+}
+
 static void load_navidrome_library() {
     NavidromeLibrary& lib = navidrome_library();
-    if (lib.state != NavidromeLibrary::State::Idle || !navidrome_in_library()) return;
+    if (lib.state != NavidromeLibrary::State::Idle || !navidrome_in_library() || !media_library_ready()) return;
+    if (media_library_has_navidrome()) {
+        if (!lib.skipLogged) log::info("navidrome", "the media library already has a Navidrome folder, fb.GetLibraryItems() adds nothing more");
+        lib.skipLogged = true;
+        return;
+    }
     auto api = navidrome_api();
     navidrome::navidrome_library_api_v3::ptr v3;
     if (api.is_empty() || !api->service_query_t(v3) || !v3->is_configured()) return;
@@ -1323,6 +1347,10 @@ static void load_navidrome_library() {
             for (size_t i = 0; i < lib.tracks.get_count(); ++i) lib.members.insert(lib.tracks[i].get_ptr());
             lib.state = NavidromeLibrary::State::Ready;
             log::info("navidrome", "Navidrome library: " + std::to_string(lib.tracks.get_count()) + " tracks");
+            if (media_library_has_navidrome()) {
+                log::info("navidrome", "the media library has a Navidrome folder now, the server tracks are not announced");
+                return;
+            }
             for (Panel* p : Panel::live()) p->library_event(JsEngine::LibraryChange::Added, lib.tracks);
             for (const auto& fn : lib.listeners) fn(lib.tracks);
         });
@@ -1332,7 +1360,8 @@ static void load_navidrome_library() {
 metadb_handle_list navidrome_library_items() {
     load_navidrome_library();
     const NavidromeLibrary& lib = navidrome_library();
-    return lib.state == NavidromeLibrary::State::Ready ? lib.tracks : metadb_handle_list();
+    if (lib.state != NavidromeLibrary::State::Ready || media_library_has_navidrome()) return metadb_handle_list();
+    return lib.tracks;
 }
 
 bool in_navidrome_library(const metadb_handle_ptr& h) { return h.is_valid() && in_navidrome_library(h); }

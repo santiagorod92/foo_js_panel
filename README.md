@@ -268,7 +268,8 @@ Choosing the Web UI before any template is installed shows a page with the same 
 template* button. A template can also be copied by hand into `webview-ui/<name>/` (its `index.html`
 directly inside); with several, *Preferences › Display › JS Panel › Web UI* (or *View › JS Panel ›
 Web UI template…*) picks one, and its **Code** tab edits the template's files. Tracks from
-foo_navidrome are part of the library (*Navidrome tracks in the library*).
+foo_navidrome are part of the library (*Navidrome tracks in the library*), or come from the Media
+Library itself when it has a `navidrome://` folder (see below).
 
 A template that says it needs Gatefold's component (its `gatefold.json`) gets `window.gf`; any other
 gets `window.fb2k`. Playback, playlists and autoplaylists, the queue, the library (albums, search,
@@ -385,7 +386,12 @@ aren't needed.
      toggle it off and on while that panel is visible.
    - **Navidrome library:** on by default (*View › JS Panel › Navidrome tracks in the library*):
      the server's tracks join the Media Library in the filters, the Library Tree and the album
-     browser. The first start after foobar2000 opens takes a moment while the list loads.
+     browser. The first start after foobar2000 opens takes a moment while the list loads. On
+     macOS with foobar2000 2.26.4 or newer, the server can instead be a Media Library folder
+     (foo_navidrome 1.50 or newer, *Music Folders › Add Network Location…* with a `navidrome://`
+     URL): when the library has one, `fb.GetLibraryItems()` and the templates use only the
+     library's copy and JS Panel doesn't add the server's tracks a second time, so every song
+     shows up once.
    - **Title bar:** Eole hides the system title bar and draws its own (drag it to move the window,
      double-click to maximize).
    - **Library filter:** the arrow next to *Genres* switches between Genres, Artists, Albums and
