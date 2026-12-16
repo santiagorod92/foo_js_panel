@@ -386,10 +386,9 @@ aren't needed.
      toggle it off and on while that panel is visible.
    - **Navidrome library:** on by default (*View › JS Panel › Navidrome tracks in the library*):
      the server's tracks join the Media Library in the filters, the Library Tree and the album
-     browser. The first start after foobar2000 opens takes a moment while the list loads. On
-     macOS with foobar2000 2.26.4 or newer, the server can instead be a Media Library folder
-     (foo_navidrome 1.50 or newer, *Music Folders › Add Network Location…* with a `navidrome://`
-     URL): when the library has one, `fb.GetLibraryItems()` and the templates use only the
+     browser. The first start after foobar2000 opens takes a moment while the list loads. With
+     foobar2000 2.26.4 or newer, the server can instead be a Media Library folder (foo_navidrome
+     1.50 or newer, the Media Library's network location dialog with a `navidrome://` address): when the library has one, `fb.GetLibraryItems()` and the templates use only the
      library's copy and JS Panel doesn't add the server's tracks a second time, so every song
      shows up once.
    - **Title bar:** Eole hides the system title bar and draws its own (drag it to move the window,
