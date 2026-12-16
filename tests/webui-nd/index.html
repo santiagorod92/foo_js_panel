@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>navidrome test</title>
+<body style="font: 13px system-ui; background: #15171c; color: #dde; margin: 24px">
+<h1 style="font-size: 18px">Navidrome playback test</h1>
+<div id="log" style="white-space: pre-wrap; font: 12px ui-monospace, monospace"></div>
+<script type="module">
+const out = document.getElementById('log');
+const say = (t) => { console.log('navidrome: ' + t); out.append(t + '\n'); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => performance.now();
+const TRACKS = 6, SKIP_AFTER_MS = 1500, START_LIMIT_MS = 15000, WAVE_LIMIT_MS = 240000;
+
+async function waitFor(test, limitMs, stepMs = 100) {
+  const t0 = now();
+  while (now() - t0 < limitMs) {
+    const v = await test();
+    if (v) return v;
+    await sleep(stepMs);
+  }
+  return null;
+}
+
+const t0 = now();
+const found = await waitFor(async () => {
+  const r = await gf.call('library.search', { query: '%path% HAS navidrome://', sort: '%album% %discnumber% %tracknumber%', limit: TRACKS });
+  return r.tracks.length >= TRACKS ? r : null;
+}, 120000, 1000);
+if (!found) {
+  say('library empty after 120 s (is foo_navidrome connected?)');
+  say('done');
+} else {
+  say(`library total=${found.total} in ${Math.round(now() - t0)} ms`);
+  const tracks = found.tracks.slice(0, TRACKS).map((t) => ({ path: t.path, subsong: t.subsong }));
+  const outputs = await gf.call('player.outputs');
+  const silent = outputs.devices.find((d) => d.name === 'Null Output');
+  if (silent) await gf.call('player.setOutput', { output: silent.output, device: silent.device });
+  const { guid } = await gf.call('playlist.create', { name: 'jsp-navidrome-test' });
+  await gf.call('playlist.addTracks', { playlist: guid, tracks });
+
+  const waves = [];
+  const wave = (i) => {
+    const w = { i, t: now(), result: null, ms: 0 };
+    waves.push(w);
+    w.done = gf.call('audio.waveform', { track: tracks[i], points: 1600 }).then(
+      (r) => { w.result = r.peaks && r.peaks.length === 1600 ? 'peaks' : 'short'; },
+      (e) => { w.result = e.code || 'error'; }).then(() => { w.ms = Math.round(now() - w.t); });
+  };
+  const started = async (i) => {
+    const s = await gf.call('playback.getState');
+    return s.state === 'playing' && s.playing && s.playing.playlist === guid && s.playing.index === i && s.position >= 0.3;
+  };
+
+  const starts = [];
+  for (let i = 0; i < TRACKS; i++) {
+    const t = now();
+    if (i === 0) await gf.call('playlist.play', { playlist: guid, index: 0 });
+    else await gf.call('playback.next');
+    const ok = await waitFor(() => started(i), START_LIMIT_MS);
+    const ms = Math.round(now() - t);
+    starts.push(ok ? ms : -1);
+    if (!ok) { say(`track ${i} never started (${START_LIMIT_MS} ms)`); break; }
+    wave(i);
+    if (i < TRACKS - 1) await sleep(SKIP_AFTER_MS);
+  }
+  const last = waves[waves.length - 1];
+  if (last) await Promise.race([last.done, sleep(WAVE_LIMIT_MS)]);
+  await sleep(300);
+  for (const w of waves) say(`track ${w.i} start=${starts[w.i]} ms wave=${w.result || 'pending'} ${w.ms} ms`);
+
+  const okStarts = starts.filter((s) => s >= 0);
+  const answered = waves.filter((w) => w.result).length;
+  const aborted = waves.filter((w) => w.result === 'ABORTED').length;
+  const startMax = okStarts.length ? Math.max(...okStarts) : -1;
+  const startAvg = okStarts.length ? Math.round(okStarts.reduce((a, b) => a + b, 0) / okStarts.length) : -1;
+  say(`summary started=${okStarts.length}/${TRACKS} answered=${answered}/${waves.length} aborted=${aborted} last=${last ? last.result : 'none'} lastMs=${last ? last.ms : -1} startMax=${startMax} startAvg=${startAvg}`);
+  const verdict = okStarts.length === TRACKS && answered === waves.length && last && last.result === 'peaks' && startMax <= START_LIMIT_MS;
+  say(`verdict=${verdict ? 'ok' : 'bad'}`);
+
+  await gf.call('playback.stop');
+  if (silent) await gf.call('player.setOutput', { output: outputs.output, device: outputs.device });
+  await gf.call('playlist.remove', { playlist: guid });
+  say('done');
+}
+</script>

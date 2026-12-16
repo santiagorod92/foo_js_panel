@@ -677,6 +677,10 @@ anything repo-specific stays in the repo's own sections.
   wraps `Panel::run_http`: only GETs with no body and no auth/cookie/cache/conditional headers, only 200s without
   `set-cookie`, fresh for `max-age` − `Age` or `Expires` − `Date` (`no-store`/`no-cache`/`Vary: *` = never). Both
   write through a temp file + rename and prune the oldest files by mtime (a hit touches the file).
+  The Web UI's waveform calls (`gf/audio.waveform`, `audio.generateFullWaveform`) go through `waveform_job`
+  (`api_audio.cpp`): one decode per key with every waiter attached, and a window's newer request for another key
+  drops its waiter from the older job (answered `ABORTED`) and aborts that job when nobody else waits. A
+  `navidrome://` decode downloads the whole file, so unaborted decodes from track skips piled up and starved playback.
 - **Web call timings:** `dispatch` adds every call (not the `__` ones) to `web::call_timings()`, which Copy
   Diagnostics lists as "Web UI calls (slowest in total)", top 10.
 - **Error click:** a left click on a failed panel runs `edit_script`; `error_location(message, main, source_files())`
@@ -861,6 +865,13 @@ anything repo-specific stays in the repo's own sections.
   ui.module and the template setting are put back. `make win11-arm-webui` / `win11-arm-webui-gf ARCH=…` are the same
   in the Windows 11 ARM VM. Gatefold itself is tested by hand from its release zip (third-party code, never committed
   or bundled).
+- `make mac-vm-navidrome` / `win11-arm-navidrome ARCH=…`: the Web UI with `tests/webui-nd` against a real Navidrome
+  (`NAVIDROME_TEST_URL`, `NAVIDROME_TEST_USERNAME`, `NAVIDROME_TEST_PASSWORD`, a read-only account, kept in the owner's
+  `~/.zshrc`, never committed; both VMs reach the server's LAN name through this Mac's Tailscale). foo_navidrome's server
+  settings are saved as SQL before and put back after, and the waveform cache is cleared so every waveform downloads.
+  The page skips six tracks every 1.5 s through Null Output, asking for each waveform as Gatefold does; the script prints
+  the per-track timings and fails when the host logs `waveform decoding, N at once` with N > 1. A locked terminal-mac
+  session hides the window and WebKit then pauses the page's timers, so `ui-test.sh mac-vm` refuses to start on one.
 - `make mac-vm-features` / `win11-arm-features ARCH=…`: `tests/scripts/features.js` (built, git-ignored, from the
   Waveform seekbar sample + `features-hook.js`): docs files from the real component folder, `jsp:ui`, a dynamic command
   run through `RunMainMenuCommand`, `GetWaveformAsync` on the first track, the typings menu command.

@@ -55,6 +55,12 @@ in Panels UI, the Web Panel running tests/webui-panel as the Web UI template (th
 the page reports window.getMode = panel and that window.minimize leaves foobar2000 alone.
 webui-gf does the same with tests/webui-gf, a Gatefold 2.x style template that gets window.gf: a round of
 gf calls, then the theme updating itself (storage.write of a new version, theme.activate, theme.rollback).
+navidrome (mac-vm, win11-arm) points foo_navidrome at NAVIDROME_TEST_URL as NAVIDROME_TEST_USERNAME /
+NAVIDROME_TEST_PASSWORD (a read-only account; foo_navidrome's own server settings are put back afterwards),
+clears the waveform cache and runs tests/webui-nd as the Web UI template: six Navidrome tracks played through
+Null Output and skipped every 1.5 s, asking for each one's waveform the way Gatefold does. It prints how long
+each track took to start and each waveform to arrive, and fails when a track doesn't start within 15 s, the
+last waveform doesn't arrive, or the host ever decodes two waveforms at once.
 wsh runs tests/scripts/wsh.js, a WSH Panel Mod style script (@feature header, GetColorDUI,
 GetSysColor, VBArrays, Enumerator, a timer object with on_timer, a style text render, the
 lowercase MeasureString fields), asserts that reading a name JS Panel lacks is logged, and takes a
@@ -88,9 +94,14 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="$1"
 SCENARIO="${2:-smoke}"
-case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|mac:webui|mac-vm:webui|win11-arm:webui|mac:webui-gf|mac-vm:webui-gf|win11-arm:webui-gf|mac:webpanel|mac-vm:webpanel|win11-arm:webpanel|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
+case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|mac:webui|mac-vm:webui|win11-arm:webui|mac:webui-gf|mac-vm:webui-gf|win11-arm:webui-gf|mac-vm:navidrome|win11-arm:navidrome|mac:webpanel|mac-vm:webpanel|win11-arm:webpanel|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
 SHOTS="$REPO/build/ui-test"
 mkdir -p "$SHOTS"
+if [ "$SCENARIO" = navidrome ]; then
+  for v in NAVIDROME_TEST_URL NAVIDROME_TEST_USERNAME NAVIDROME_TEST_PASSWORD; do
+    [ -n "${!v:-}" ] || { echo "navidrome needs $v (the test server and its read-only account)" >&2; exit 2; }
+  done
+fi
 if [ "$SCENARIO" = textdisplay ]; then
   td_text='[%title%]$crlf()$crlf()'
   for i in $(seq 1 40); do td_text+="Line $i of the JS Panel text display check, long enough to wrap in a narrow panel\$crlf()"; done
@@ -170,16 +181,32 @@ DEFAULT_UI_MODULE='6EBCE8DE-A55C-4E09-9EFE-A8B6A66D69FD'
 CUSTOM_LAYOUT_ID='93759692-3FF5-4301-8E1A-237D98BCB38F'
 WEB_UI_MODULE='8A3F5C21-6D4E-4B97-A10C-3E72D95846B3'
 WEB_TEMPLATE='cfg_var.2D6B9E14-7C30-4A85-9F42-0B81E65DA327'
+ND_CFG="'cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF0101','cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF0102','cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF0103','cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF010A','cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF011B','cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF011C'"
+ND_DELETE_SQL="delete from configStrings where name in ($ND_CFG);"
+ND_SAVE_SQL="select 'insert or replace into configStrings(name,value) values(''' || name || ''',cast(X''' || hex(value) || ''' as text));' from configStrings where name in ($ND_CFG);"
+nd_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
+nd_set_sql() {
+  local k='cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF'
+  echo "$ND_DELETE_SQL
+insert into configStrings(name,value) values('${k}0101',$(nd_quote "$NAVIDROME_TEST_URL")),('${k}0102',$(nd_quote "$NAVIDROME_TEST_USERNAME")),('${k}0103',$(nd_quote "$NAVIDROME_TEST_PASSWORD"));"
+}
+nd_report() {
+  grep -aE 'navidrome: (library|track|summary)|waveform (decoding|decoded|aborted|[A-Z_]+ in)' <<<"$1" | sed -E 's/^[0-9:.]+ +INFO +web +\[[^]]*\] (\[main\] )?/    /' || true
+  if grep -aEq 'waveform decoding, ([2-9]|[1-9][0-9]+) at once' <<<"$1"; then echo "  FAIL the host decoded more than one waveform at once"; return 1; fi
+  return 0
+}
 WIN_UI_MODULE='cfg_var.094A28DA-C6E8-4392-BAF1-AD0F29E5B303'
 WIN_UI_KNOWN='cfg_var.AD13B1D4-A6F7-425E-A93B-2A3C7DC37A93'
 WIN_WEB_UI_BYTES='215C3F8A4E6D974BA10C3E72D95846B3'
 WEBUI_EXPECT=('foo_js_panel .* QuickJS' 'host started, [0-9]+ methods' 'webui: bridge platform=macos html=platform-mac' 'webui: main menu items=[1-9]'
               'webui: waveform points=64' 'webui: pcm bytes=[0-9]+ frames=[0-9]+' 'webui: playing state=.*playing.* ticks=many position=moving'
               'webui: spectrum bands=16' 'webui: done ok=[0-9]+ failed=0')
+NAVIDROME_EXPECT=('foo_js_panel .* QuickJS' 'navidrome: library total=[1-9][0-9]*' 'navidrome: summary started=6/6 answered=6/6 aborted=[0-9]+ last=peaks'
+                  'navidrome: verdict=ok' 'waveform decoding, 1 at once' 'waveform decoded in [0-9]+ ms')
 WEBUIGF_EXPECT=('foo_js_panel .* QuickJS' 'webui-gf: page v1 step=start fb2k=undefined host=JS Panel version=[0-9.]+ dataDir=%profile%'
                 'webui-gf: keys cmd-as-ctrl=ok caps=rgWrite'
                 'webui-gf: calls playlists=[1-9][0-9]* state=[a-z]+ albums=[0-9]+ tf=1 menu=[1-9][0-9]* zoom=1 storage=hello entries=1'
-                'webui-gf: calls done ok=[0-9]+ failed=0' 'updated by the page to 9[.]9[.]9' 'webui-gf: updated page=v2'
+                'webui-gf: waves shared=ok superseded=ok next=true' 'webui-gf: waves decoded=peaks next=peaks' 'webui-gf: calls done ok=[0-9]+ failed=0' 'updated by the page to 9[.]9[.]9' 'webui-gf: updated page=v2'
                 'rolled back by the page' 'webui-gf: rolled back page=v1')
 WEBPANEL_EXPECT=('foo_js_panel .* QuickJS' 'smoke: paint' 'webpanel: mode=panel window=panel-[0-9]+ html=platform-mac state=[a-z]+ minimized=false'
                  'reloading the Web UI: a file of jsp-webui-test changed')
@@ -193,6 +220,7 @@ mac_vm_init() {
   m() { "$MAC_VM" ssh "$1"; }
   local home; home="$(m 'echo $HOME')"
   [ -n "$home" ] || fail "no ssh into the VM ($MAC_VM status)"
+  m 'ioreg -n Root -d1 | grep -q "CGSSessionScreenIsLocked\"=Yes"' && fail "the VM's session is locked: unlock it from $MAC_VM open (a locked screen hides foobar2000 and pauses its pages)"
   MAC_PROFILE="$home/Library/foobar2000-v2"
   MAC_REPO="$home/jsp-test/foo_js_panel"
   [ -d "$REPO/../foo_ui_panels/build-mac/foo_ui_panels.component" ] || fail "no ../foo_ui_panels/build-mac/foo_ui_panels.component (make mac-build there)"
@@ -212,6 +240,11 @@ mac_launch() {
 mac_crashes() { m 'ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c "^foobar2000" || true'; }
 mac_restore() {
   mac_quit
+  if [ -n "${MAC_ND_SAVED:-}" ]; then
+    printf '%s\n' "$MAC_ND_RESTORE" | m "sqlite3 '$MAC_DB'"
+    m "rm -rf '$MAC_PROFILE/foo_js_panel/cache/waveforms'"
+    say "restored foo_navidrome's server settings"
+  fi
   if [ -n "${MAC_WEB_SAVED:-}" ]; then
     m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$MAC_PREV_MODULE');\""
     if [ -n "$MAC_PREV_TEMPLATE" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('$WEB_TEMPLATE','$MAC_PREV_TEMPLATE');\""
@@ -282,7 +315,7 @@ mac_smoke() {
   fi
   local script="$MAC_REPO/tests/scripts/$SCENARIO.js"
   [ "$SCENARIO" = editor ] && script="$MAC_REPO/tests/scripts/editor-open.js"
-  { [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ]; } && script="$MAC_REPO/tests/scripts/smoke.js"
+  { [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ] || [ "$SCENARIO" = navidrome ]; } && script="$MAC_REPO/tests/scripts/smoke.js"
   if [ "$SCENARIO" = catrox ]; then
     script="$MAC_LOCAL_STATE/catrox.js"
     m "sed \"s|CATROX_FCL|\$HOME/jsp-test/catrox/layout/theme.fcl|\" '$MAC_REPO/tests/scripts/catrox.js' > '$script'"
@@ -295,15 +328,23 @@ mac_smoke() {
   m "MAC_LOCAL_STATE='$MAC_LOCAL_STATE' '$MAC_REPO/scripts/mac-local.sh' --panels-ui --skin '$MAC_REPO/tests/skins/$SKIN' --script '$script'"
   m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',1);\""
   { [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; } && m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',1); insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');\""
-  if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ]; then
+  if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ] || [ "$SCENARIO" = navidrome ]; then
     MAC_PREV_MODULE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
     MAC_PREV_TEMPLATE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='$WEB_TEMPLATE'\"")"
     MAC_WEB_SAVED=1
     local template_dir="tests/$SCENARIO"
     [ "$SCENARIO" = webpanel ] && template_dir=tests/webui-panel
+    [ "$SCENARIO" = navidrome ] && template_dir=tests/webui-nd
     m "mkdir -p '$MAC_PROFILE/webview-ui/jsp-webui-test' && cp '$MAC_REPO/$template_dir/'* '$MAC_PROFILE/webview-ui/jsp-webui-test/'"
     m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('$WEB_TEMPLATE','$MAC_PROFILE/webview-ui/jsp-webui-test');\""
     [ "$SCENARIO" = webpanel ] || m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$WEB_UI_MODULE');\""
+  fi
+  if [ "$SCENARIO" = navidrome ]; then
+    MAC_ND_RESTORE="$ND_DELETE_SQL
+$(printf '%s\n' "$ND_SAVE_SQL" | m "sqlite3 '$MAC_DB'")"
+    MAC_ND_SAVED=1
+    nd_set_sql | m "sqlite3 '$MAC_DB'"
+    m "rm -rf '$MAC_PROFILE/foo_js_panel/cache/waveforms'"
   fi
   if [ "$SCENARIO" = layout ]; then
     MAC_PREV_MODULE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
@@ -337,9 +378,12 @@ mac_smoke() {
   [ "$SCENARIO" = mcp ] && ready='mcp: ready' && EXPECT=("${MCP_EXPECT[@]}")
   [ "$SCENARIO" = webui ] && ready='webui: done' && EXPECT=("${WEBUI_EXPECT[@]}")
   [ "$SCENARIO" = webui-gf ] && ready='webui-gf: rolled back' && EXPECT=("${WEBUIGF_EXPECT[@]}")
+  [ "$SCENARIO" = navidrome ] && ready='navidrome: done' && EXPECT=("${NAVIDROME_EXPECT[@]}")
   [ "$SCENARIO" = webpanel ] && ready='webpanel: mode' && EXPECT=("${WEBPANEL_EXPECT[@]}")
   [ "$SCENARIO" = layout ] && ready='layout: default' && EXPECT=('foo_js_panel .* QuickJS' 'layout: A [0-9]+' 'layout: B [0-9]+' 'layout: default [0-9]+')
-  for _ in $(seq 1 60); do
+  local patience=60
+  [ "$SCENARIO" = navidrome ] && patience=600
+  for _ in $(seq 1 "$patience"); do
     log="$(mac_log)"
     grep -aq "$ready" <<<"$log" && break
     sleep 1
@@ -518,7 +562,10 @@ mac_smoke() {
     fi
   fi
   say "log"
-  check_log "$log"
+  local failed=0
+  [ "$SCENARIO" = navidrome ] && { nd_report "$log" || failed=1; }
+  check_log "$log" || failed=1
+  [ "$failed" = 0 ] || fail "$PLATFORM $SCENARIO failed"
   mac_quit
   sleep 3
   [ "$(mac_crashes)" = "$crashes_before" ] || fail "foobar2000 wrote a crash report (~/Library/Logs/DiagnosticReports)"
@@ -538,6 +585,7 @@ win11_arm_restore() {
     if [ -n "$VM_PREV_TEMPLATE" ]; then web+=" insert or replace into configStrings(name,value) values('$WEB_TEMPLATE','$VM_PREV_TEMPLATE');"
     else web+=" delete from configStrings where name='$WEB_TEMPLATE';"; fi
   fi
+  [ -n "${VM_ND_SAVED:-}" ] && web+=" $VM_ND_RESTORE"
   if [ -n "$VM_KNOWN_SAVED" ]; then
     if [ -n "$VM_PREV_KNOWN" ]; then web+=" insert or replace into configBlobs(name,value) values('$WIN_UI_KNOWN',X'$VM_PREV_KNOWN');"
     else web+=" delete from configBlobs where name='$WIN_UI_KNOWN';"; fi
@@ -625,14 +673,28 @@ win11_arm_smoke() {
   { [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; } && sql+="
        insert or replace into configInts(name,value) values('$MCP_ENABLED',1);
        insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');"
-  if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ]; then
+  if [ "$SCENARIO" = navidrome ]; then
+    local nd_dir='%APPDATA%\foobar2000-v2\user-components-arm64ec\foo_navidrome' nd_alt='%APPDATA%\foobar2000-v2\user-components-x64\foo_navidrome'
+    [ "$arch" = x86 ] && nd_dir='C:\fb2k-x86\profile\user-components\foo_navidrome' && nd_alt="$nd_dir"
+    "$vm" ssh "if exist \"$nd_dir\\foo_navidrome.dll\" (echo yes) else if exist \"$nd_alt\\foo_navidrome.dll\" (echo yes)" 2>/dev/null | grep -q yes || fail "foo_navidrome isn't installed in the guest's foobar2000 ($nd_dir)"
+    VM_ND_RESTORE="$ND_DELETE_SQL $("$vm" cfg "$ND_SAVE_SQL" 2>/dev/null | tr -d '\r' | grep -E '^insert' | tr '\n' ' ')"
+    VM_ND_SAVED=1
+    sql+="
+       $(nd_set_sql)"
+    "$vm" ssh "rmdir /s /q \"$profile_win\\foo_js_panel\\cache\\waveforms\"" >/dev/null 2>&1 || true
+  fi
+  if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ] || [ "$SCENARIO" = navidrome ]; then
     local webui_dest='AppData/Roaming/foobar2000-v2/webview-ui' template_win='C:\Users\tester\AppData\Roaming\foobar2000-v2\webview-ui\jsp-webui-test'
     [ "$arch" = x86 ] && webui_dest='C:/fb2k-x86/profile/webview-ui' && template_win='C:\fb2k-x86\profile\webview-ui\jsp-webui-test'
     VM_PREV_MODULE="$("$vm" cfg "select hex(value) from configBlobs where name='$WIN_UI_MODULE'" 2>/dev/null | tail -1 | tr -d '\r')"
     VM_PREV_TEMPLATE="$("$vm" cfg "select value from configStrings where name='$WEB_TEMPLATE'" 2>/dev/null | tail -1 | tr -d '\r')"
     VM_WEB_SAVED=1
     mkdir -p "$stage/jsp-webui-test"
-    if [ "$SCENARIO" = webpanel ]; then cp "$REPO/tests/webui-panel/"* "$stage/jsp-webui-test/"; else cp "$REPO/tests/$SCENARIO/"* "$stage/jsp-webui-test/"; fi
+    case "$SCENARIO" in
+      webpanel) cp "$REPO/tests/webui-panel/"* "$stage/jsp-webui-test/" ;;
+      navidrome) cp "$REPO/tests/webui-nd/"* "$stage/jsp-webui-test/" ;;
+      *) cp "$REPO/tests/$SCENARIO/"* "$stage/jsp-webui-test/" ;;
+    esac
     "$vm" ssh "mkdir \"$profile_win\\webview-ui\"" >/dev/null 2>&1 || true
     say "push tests/$SCENARIO as the Web UI template"
     "$vm" push "$stage/jsp-webui-test" "$webui_dest" >/dev/null
@@ -659,7 +721,7 @@ win11_arm_smoke() {
   [ "$arch" = x86 ] && logcmd='type C:\fb2k-x86\profile\foo_js_panel.log'
   vm_log() { "$vm" ssh "$logcmd" 2>/dev/null | awk '/==== foo_js_panel session/{b=""} {b=b $0 "\n"} END{printf "%s", b}'; }
   wait_log() {
-    for _ in $(seq 1 45); do
+    for _ in $(seq 1 "${2:-45}"); do
       log="$(vm_log)"
       grep -aEq "$1" <<<"$log" && return 0
       sleep 2
@@ -728,6 +790,10 @@ win11_arm_smoke() {
       wait_log 'webui-gf: rolled back' || fail "the test page never finished (a new UI module dialog waiting in the guest?)"
     fi
     "$vm" shot "$SHOTS/win11-arm-$arch-$SCENARIO.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-$SCENARIO.png"
+  elif [ "$SCENARIO" = navidrome ]; then
+    EXPECT=("${NAVIDROME_EXPECT[@]}")
+    wait_log 'navidrome: done' 300 || fail "the test page never finished"
+    "$vm" shot "$SHOTS/win11-arm-$arch-navidrome.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-navidrome.png"
   elif [ "$SCENARIO" = webpanel ]; then
     EXPECT=("${WEBPANEL_EXPECT[@]/html=platform-mac/html=platform-windows}")
     wait_log 'webpanel: mode' || fail "the Web Panel never reported"
@@ -838,7 +904,10 @@ win11_arm_smoke() {
   say "log"
   local banner="$arch"; [ "$arch" = arm64ec ] && banner=ARM64EC
   grep -aq "($banner)" <<<"$log" || fail "the session banner isn't the $arch build"
-  check_log "$log"
+  local failed=0
+  [ "$SCENARIO" = navidrome ] && { nd_report "$log" || failed=1; }
+  check_log "$log" || failed=1
+  [ "$failed" = 0 ] || fail "win11-arm $arch $SCENARIO failed"
   "$vm" fb2k stop >/dev/null 2>&1 || true
   sleep 3
   [ "$(vm_crashes)" = "$crashes_before" ] || fail "foobar2000 wrote a crash report ($crashes_win)"

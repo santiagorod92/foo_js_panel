@@ -24,7 +24,7 @@ if (!step) {
   const lists = await call('playlist.list');
   const st = await call('playback.getState');
   const albums = await call('library.albums', { limit: 5 });
-  const pl = lists && lists.playlists.find((p) => p.isActive);
+  const pl = lists && (lists.playlists.find((p) => p.isActive && p.trackCount > 1) || lists.playlists.find((p) => p.trackCount > 1));
   const tracks = pl ? await call('playlist.getTracks', { playlist: pl.guid, start: 0, count: 3 }) : null;
   const first = tracks && tracks.tracks[0];
   const rows = first ? await call('titleformat.evalBatch', { tracks: [{ path: first.path, subsong: first.subsong }], fields: { t: '%title%' } }) : null;
@@ -35,6 +35,24 @@ if (!step) {
   const list = await call('storage.list', { path: 'probe' });
   await call('eq.get', {}, 'UNSUPPORTED');
   say(`calls playlists=${lists ? lists.playlists.length : -1} state=${st && st.state} albums=${albums ? albums.albums.length : -1} tf=${rows ? rows.rows.length : 0} menu=${menu ? menu.items.length : 0} zoom=${win && win.zoom} storage=${back && back.content} entries=${list ? list.entries.length : -1}`);
+  let local = [];
+  for (const p of lists ? lists.playlists.filter((p) => p.trackCount > 1) : []) {
+    const r = await call('playlist.getTracks', { playlist: p.guid, start: 0, count: 200 });
+    local = (r ? r.tracks : []).filter((t) => /^file:\/\//i.test(t.path));
+    if (local.length > 1) break;
+  }
+  if (local.length < 2) say('waves no local tracks in any playlist');
+  else {
+    const [a, b] = local.slice(0, 2).map((t) => ({ path: t.path, subsong: t.subsong }));
+    const pts = 100 + (Date.now() % 800);
+    const wave = (track, points) => gf.call('audio.waveform', { track, points }).then((r) => (r.peaks.length === points ? 'peaks' : 'short'), (e) => e.code);
+    const [w1, w2] = await Promise.all([wave(a, pts), wave(a, pts)]);
+    const older = wave(a, pts + 1);
+    const wb = await wave(b, pts);
+    const old = await older;
+    say(`waves shared=${w1 === w2 && w1 !== 'short' ? 'ok' : 'wrong'} superseded=${old === 'peaks' || old === 'ABORTED' || old === w1 ? 'ok' : 'wrong'} next=${wb !== 'short' && wb !== 'ABORTED'}`);
+    say(`waves decoded=${w1} next=${wb}`);
+  }
   say(`calls done ok=${good} failed=${bad}`);
   const self = await (await fetch('index.html')).text();
   await call('storage.write', { path: 'themes/9.9.9.new/index.html', content: self });
