@@ -14,6 +14,9 @@ release of each version has the downloadable `.fb2k-component`.
 - Gatefold 2.6 no longer says its component is older than the interface and offers its Windows
   installer: JS Panel now speaks the level of Gatefold's API that 2.6 asks for (its *About* shows
   2.6.0 as the component's API level).
+- Gatefold's *Live spectrum* seek bar and the spectrum and VU meters under the track move with the
+  music again: they stayed flat because the live audio Gatefold reads them from never reached the
+  page.
 
 ## [1.18.3](https://github.com/santiagorod92/foo_js_panel/compare/v1.18.2...v1.18.3) (2026-12-16)
 

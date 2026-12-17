@@ -68,6 +68,34 @@ if (!step) {
     const same = after && after.tracks.length === 3 && after.tracks[0].path === b.path && after.tracks[2].path === a.path;
     say(`edit replace=${rep && rep.added} undo=${stale && stale.done}/${undo && undo.done} relink=${rl && rl.replaced}/${kept && kept.skipped} rows=${same ? 'ok' : 'wrong'}`);
   }
+  if (local.length > 0) {
+    const outputs = await call('player.outputs');
+    const silent = outputs && outputs.devices.find((d) => d.name === 'Null Output');
+    if (silent) await call('player.setOutput', { output: silent.output, device: silent.device });
+    const tmp = await call('playlist.create', { name: 'gf stream test' });
+    await call('playlist.addTracks', { playlist: tmp.guid, tracks: [{ path: local[0].path, subsong: local[0].subsong }] });
+    const order = await call('playback.orders');
+    await call('playback.setOrder', { order: 'Repeat (track)' });
+    let got = null;
+    gf.onAudioStream((st) => { got = st; });
+    await call('audio.openStream', { seconds: 1, tag: 'gf-test' });
+    await call('playlist.play', { playlist: tmp.guid, index: 0 });
+    const t0 = performance.now();
+    while (performance.now() - t0 < 8000 && !(got && new Uint32Array(got.buffer, 0, 16)[8] > 4096)) await new Promise((r) => setTimeout(r, 100));
+    const u = got && new Uint32Array(got.buffer, 0, 16);
+    await call('audio.closeStream');
+    const first = got;
+    await call('audio.openStream', { seconds: 1, tag: 'gf-test' });
+    const t1 = performance.now();
+    while (performance.now() - t1 < 8000 && got === first) await new Promise((r) => setTimeout(r, 100));
+    const reopened = got !== first && got.epoch > first.epoch;
+    await call('audio.closeStream');
+    await call('playback.stop');
+    if (order) await call('playback.setOrder', { order: order.active });
+    if (silent) await call('player.setOutput', { output: outputs.output, device: outputs.device });
+    await call('playlist.remove', { playlist: tmp.guid });
+    say(`stream tag=${got && got.tag} channels=${got && got.channels} rate=${got && got.sampleRate} cap=${u && u[6] >= 4096} written=${u && u[8] > 4096} even=${u && u[7] % 2 === 0} reopened=${reopened}`);
+  }
   const ti = await call('theme.info');
   say(`calls done ok=${good} failed=${bad} theme=${ti && ti.version}`);
   const self = await (await fetch('index.html')).text();

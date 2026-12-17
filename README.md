@@ -275,7 +275,7 @@ A template that says it needs Gatefold's component (its `gatefold.json`) gets `w
 gets `window.fb2k`. Playback, playlists and autoplaylists, the queue, the library (albums, search,
 folders), artwork, lyrics, tags and embedded covers, titleformat, the main and context menus, output
 devices, ReplayGain, DSP presets, advanced preferences, files and dialogs, HTTP, waveforms and decoded
-PCM, popup windows (Gatefold's mini player) and the window itself (zoom, full screen, always on top)
+PCM, the live audio for its spectrum, VU meters and *Live spectrum* seek bar, popup windows (Gatefold's mini player) and the window itself (zoom, full screen, always on top)
 are there. With Gatefold 2.x the window has no system title bar: Gatefold's own bar moves the window
 and a double click on it maximizes it. On Windows its own minimize, maximize and close buttons work
 the window; on macOS (where a double click zooms, as *System Settings* says) they're hidden and

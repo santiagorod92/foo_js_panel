@@ -54,7 +54,7 @@ webpanel (mac, mac-vm, win11-arm) shows tests/skins/panels-ui-webpanel: a JS Pan
 in Panels UI, the Web Panel running tests/webui-panel as the Web UI template (the UI module stays Panels UI);
 the page reports window.getMode = panel and that window.minimize leaves foobar2000 alone.
 webui-gf does the same with tests/webui-gf, a Gatefold 2.x style template that gets window.gf: a round of
-gf calls, then the theme updating itself (storage.write of a new version, theme.activate, theme.rollback).
+gf calls, the live audio stream (a local track on repeat through Null Output), then the theme updating itself (storage.write of a new version, theme.activate, theme.rollback).
 navidrome (mac-vm, win11-arm) points foo_navidrome at NAVIDROME_TEST_URL as NAVIDROME_TEST_USERNAME /
 NAVIDROME_TEST_PASSWORD (a read-only account; foo_navidrome's own server settings are put back afterwards),
 clears the waveform cache and runs tests/webui-nd as the Web UI template: six Navidrome tracks played through
@@ -206,7 +206,7 @@ NAVIDROME_EXPECT=('foo_js_panel .* QuickJS' 'navidrome: library total=[1-9][0-9]
 WEBUIGF_EXPECT=('foo_js_panel .* QuickJS' 'webui-gf: page v1 step=start fb2k=undefined host=JS Panel version=[0-9.]+ dataDir=%profile%'
                 'webui-gf: keys cmd-as-ctrl=ok caps=rgWrite,playlistEdit'
                 'webui-gf: calls playlists=[1-9][0-9]* state=[a-z]+ albums=[0-9]+ tf=1 menu=[1-9][0-9]* zoom=1 storage=hello entries=1'
-                'webui-gf: waves shared=ok superseded=ok next=true' 'webui-gf: waves decoded=peaks next=peaks' 'webui-gf: edit replace=3 undo=false/true relink=1/1 rows=ok' 'webui-gf: calls done ok=[0-9]+ failed=0 theme=[0-9.]+' 'updated by the page to 9[.]9[.]9' 'webui-gf: updated page=v2 previous=string'
+                'webui-gf: waves shared=ok superseded=ok next=true' 'webui-gf: waves decoded=peaks next=peaks' 'webui-gf: edit replace=3 undo=false/true relink=1/1 rows=ok' 'webui-gf: stream tag=gf-test channels=[1-9] rate=[1-9][0-9]+ cap=true written=true even=true reopened=true' 'webui-gf: calls done ok=[0-9]+ failed=0 theme=[0-9.]+' 'updated by the page to 9[.]9[.]9' 'webui-gf: updated page=v2 previous=string'
                 'rolled back by the page' 'webui-gf: rolled back page=v1')
 WEBPANEL_EXPECT=('foo_js_panel .* QuickJS' 'smoke: paint' 'webpanel: mode=panel window=panel-[0-9]+ html=platform-mac state=[a-z]+ minimized=false'
                  'reloading the Web UI: a file of jsp-webui-test changed')

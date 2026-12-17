@@ -2,6 +2,7 @@
 #include "core/panel.h"
 #include "core/log.h"
 #include "core/waveform.h"
+#include "mcp/mcp.h"
 
 #include <algorithm>
 #include <chrono>
@@ -217,6 +218,13 @@ struct SpectrumSub {
     double minF = 20, maxF = 0, last = 0;
 };
 std::map<std::string, SpectrumSub> g_specs;
+struct PcmStream {
+    std::string tag;
+    double seconds = 1, last = -1;
+    long long session = 0;
+};
+std::map<std::string, PcmStream> g_streams;
+long long g_streamSession = 0;
 visualisation_stream::ptr g_vis;
 fb2k::objRef g_specTimer;
 
@@ -248,10 +256,38 @@ Json bands_from(const audio_chunk& sp, const SpectrumSub& s, unsigned sr, double
 
 double to_db(double v) { return v > 0 ? std::max(-160.0, 20 * std::log10(v)) : -160.0; }
 
+void stream_tick(double t, bool playing) {
+    for (auto& [window, st] : g_streams) {
+        if (!playing) {
+            st.last = -1;
+            continue;
+        }
+        const double from = st.last < 0 || t < st.last || t - st.last > st.seconds ? t - std::min(st.seconds, 0.2) : st.last;
+        st.last = t;
+        audio_chunk_impl chunk;
+        if (t <= from || !g_vis->get_chunk_absolute(chunk, from, t - from) || !chunk.get_sample_count()) continue;
+        const audio_sample* d = chunk.get_data();
+        const std::vector<float> pcm(d, d + chunk.get_sample_count() * chunk.get_channel_count());
+        emit_to(window, "__gfstream", Json::object()
+                                          .set("tag", st.tag)
+                                          .set("session", st.session)
+                                          .set("seconds", st.seconds)
+                                          .set("channels", (long long)chunk.get_channel_count())
+                                          .set("sampleRate", (long long)chunk.get_sample_rate())
+                                          .set("data", pui::mcp::base64({ (const char*)pcm.data(), pcm.size() * sizeof(float) })));
+    }
+}
+
 void spectrum_tick() {
-    if (g_specs.empty()) return;
+    if (g_specs.empty() && g_streams.empty()) return;
     if (!g_vis.is_valid()) visualisation_manager::get()->create_stream(g_vis, visualisation_manager::KStreamFlagNewFFT);
     if (!g_vis.is_valid()) return;
+    if (!g_streams.empty()) {
+        double t = 0;
+        auto pc = playback_control::get();
+        const bool playing = g_vis->get_absolute_time(t) && pc->is_playing() && !pc->is_paused();
+        stream_tick(t, playing);
+    }
     const double now = now_ms();
     const std::string state = play_state();
     double t = 0;
@@ -303,6 +339,7 @@ void spectrum_tick() {
 void update_timer() {
     int fps = 0;
     for (auto& [id, s] : g_specs) fps = std::max(fps, s.fps);
+    if (!g_streams.empty()) fps = 60;
     g_specTimer.release();
     if (!fps) {
         g_vis.release();
@@ -338,6 +375,7 @@ std::string pcm_buffer(const Decoded& d, unsigned rate) {
 
 void audio_stop() {
     g_specs.clear();
+    g_streams.clear();
     update_timer();
     std::lock_guard<std::mutex> lock(g_pcmLock);
     for (auto& [id, abort] : g_pcmTasks) abort->abort();
@@ -399,6 +437,20 @@ JSP_WEB_API(register_audio) {
     });
     def("audio.subscribeStream", [](const Call&) -> Json { fail("NOT_SUPPORTED", "live PCM streaming is not available"); });
     def("audio.unsubscribeStream", [](const Call&) { return Json::object().set("removed", 0); });
+    def("gf/audio.openStream", [](const Call& c) {
+        PcmStream& st = g_streams[c.window()];
+        st.tag = c.str("tag");
+        st.seconds = std::clamp(c.number("seconds", 1), 0.1, 4.0);
+        st.last = -1;
+        st.session = ++g_streamSession;
+        update_timer();
+        return Json::object().set("opened", true).set("seconds", st.seconds);
+    });
+    def("gf/audio.closeStream", [](const Call& c) {
+        const bool closed = g_streams.erase(c.window()) > 0;
+        update_timer();
+        return Json::object().set("closed", closed);
+    });
 
     def_async("audio.generateFullWaveform", [](const Call& c, Reply reply) {
         const std::string path = c.required("path");

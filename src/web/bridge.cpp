@@ -330,6 +330,12 @@ std::string bridge_script(std::string_view platform, std::string_view transport,
     const add = wv.addEventListener.bind(wv), remove = wv.removeEventListener.bind(wv);
     wv.addEventListener = (t, f, o) => t === 'sharedbufferreceived' ? void sbl.add(f) : add(t, f, o);
     wv.removeEventListener = (t, f, o) => t === 'sharedbufferreceived' ? void sbl.delete(f) : remove(t, f, o);
+    const dispatch = wv.dispatchEvent ? wv.dispatchEvent.bind(wv) : null;
+    wv.dispatchEvent = (ev) => {
+      if (!ev || ev.type !== 'sharedbufferreceived') return dispatch ? dispatch(ev) : false;
+      for (const f of [...sbl]) { try { f(ev); } catch (e) { console.error(e); } }
+      return true;
+    };
   }
   Object.defineProperty(window, '__fb2kInvoke', { value: (method, params) => host.invoke(method, params) });
   Object.defineProperty(window, '__fb2kEmit', { value(event, data) {
@@ -352,6 +358,28 @@ std::string bridge_script(std::string_view platform, std::string_view transport,
     on: (event, fn) => host.on(event, fn),
     off: (event, fn) => host.off(event, fn),
     onPcm(fn) { host.on('__gfpcm', ({ url, info: d }) => buffer(url).then((b) => { if (b) fn({ ...d, buffer: b, release() {} }); })); },
+    onAudioStream(fn) {
+      let ring = null, epoch = 0;
+      host.on('__gfstream', ({ tag, session, seconds, channels, sampleRate, data }) => {
+        const raw = atob(data), bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        const pcm = new Float32Array(bytes.buffer), frames = Math.floor(pcm.length / channels);
+        if (!ring || ring.session !== session || ring.channels !== channels || ring.sampleRate !== sampleRate) {
+          const cap = Math.max(4096, Math.ceil(seconds * sampleRate));
+          const b = new ArrayBuffer((16 + cap * channels) * 4);
+          ring = { session, channels, sampleRate, cap, u32: new Uint32Array(b, 0, 16), f32: new Float32Array(b), buffer: b };
+          ring.u32[6] = cap;
+          fn({ tag, channels, sampleRate, epoch: ++epoch, buffer: b });
+        }
+        const { u32, f32, cap } = ring;
+        u32[7]++;
+        const src = frames > cap ? pcm.subarray((frames - cap) * channels, frames * channels) : pcm.subarray(0, frames * channels);
+        const n = src.length / channels, slot = u32[15], head = Math.min(n, cap - slot);
+        f32.set(src.subarray(0, head * channels), 16 + slot * channels);
+        if (n > head) f32.set(src.subarray(head * channels), 16);
+        u32[15] = (slot + n) % cap; u32[8] = (u32[8] + frames) >>> 0; u32[7]++;
+      });
+    },
   };
   Object.defineProperty(window, 'gf', { value: Object.freeze(gf) });
   const regions = () => {
