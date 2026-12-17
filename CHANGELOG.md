@@ -3,6 +3,18 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.19.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.18.3...v1.19.0) (2026-12-16)
+
+### Added
+- **Web UI: Gatefold 2.6's playlist editing.** Replacing a playlist in one step, undoing a removal
+  from its toast, and putting tracks whose files moved back in their playlists (Gatefold's *Relink*)
+  now work, and Gatefold's *Roll back* knows whether a previous version is there.
+
+### Fixed
+- Gatefold 2.6 no longer says its component is older than the interface and offers its Windows
+  installer: JS Panel now speaks the level of Gatefold's API that 2.6 asks for (its *About* shows
+  2.6.0 as the component's API level).
+
 ## [1.18.3](https://github.com/santiagorod92/foo_js_panel/compare/v1.18.2...v1.18.3) (2026-12-16)
 
 ### Changed

@@ -53,7 +53,23 @@ if (!step) {
     say(`waves shared=${w1 === w2 && w1 !== 'short' ? 'ok' : 'wrong'} superseded=${old === 'peaks' || old === 'ABORTED' || old === w1 ? 'ok' : 'wrong'} next=${wb !== 'short' && wb !== 'ABORTED'}`);
     say(`waves decoded=${w1} next=${wb}`);
   }
-  say(`calls done ok=${good} failed=${bad}`);
+  if (local.length > 1) {
+    const [a, b] = local.slice(0, 2).map((t) => ({ path: t.path, subsong: t.subsong }));
+    const tmp = await call('playlist.create', { name: 'gf edit test' });
+    const rep = await call('playlist.replace', { playlist: tmp.guid, tracks: [a, b, a] });
+    const rm = await call('playlist.removeTracks', { playlist: tmp.guid, indexes: [2] });
+    const stale = await call('playlist.undo', { playlist: tmp.guid, revision: 'stale' });
+    const undo = await call('playlist.undo', { playlist: tmp.guid, revision: rm.revision });
+    const rl = await call('playlist.relink', { playlist: tmp.guid, onlyMissing: false, fixes: [{ index: 0, expected: a, replacement: b }] });
+    const kept = await call('playlist.relink', { playlist: tmp.guid, onlyMissing: true, fixes: [{ index: 1, expected: b, replacement: a }] });
+    await call('playlist.relink', { playlist: tmp.guid, fixes: [{ index: 1, expected: a, replacement: b }] }, 'STALE_TARGET');
+    const after = await call('playlist.getTracks', { playlist: tmp.guid, start: 0, count: 10 });
+    await call('playlist.remove', { playlist: tmp.guid });
+    const same = after && after.tracks.length === 3 && after.tracks[0].path === b.path && after.tracks[2].path === a.path;
+    say(`edit replace=${rep && rep.added} undo=${stale && stale.done}/${undo && undo.done} relink=${rl && rl.replaced}/${kept && kept.skipped} rows=${same ? 'ok' : 'wrong'}`);
+  }
+  const ti = await call('theme.info');
+  say(`calls done ok=${good} failed=${bad} theme=${ti && ti.version}`);
   const self = await (await fetch('index.html')).text();
   await call('storage.write', { path: 'themes/9.9.9.new/index.html', content: self });
   await call('storage.write', { path: 'themes/9.9.9.new/page.js', content: (await (await fetch('page.js')).text()).replace("'v1'", "'v2'") });
@@ -62,7 +78,8 @@ if (!step) {
   say('activating 9.9.9');
   await call('theme.activate', { folder: 'themes/9.9.9.new', version: '9.9.9', sha256: { 'index.html': 'x', 'page.js': 'x', 'gatefold.json': 'x' } });
 } else if (step === 'activated') {
-  say(`updated page=${PAGE}`);
+  const ti = await call('theme.info');
+  say(`updated page=${PAGE} previous=${ti && typeof ti.previous}`);
   localStorage.setItem('gfTestStep', 'rolledback');
   await call('theme.rollback');
 } else {

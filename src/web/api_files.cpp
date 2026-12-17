@@ -483,6 +483,12 @@ namespace {
 std::string active_name() { return file_name(template_root()); }
 std::string active_parent() { return dir_of(template_root()); }
 
+std::string template_version(const std::string& dir) {
+    Json j;
+    if (!Json::parse(read_file(join_path(dir, "gatefold.json")), j) || !j["version"].is_string()) return {};
+    return j["version"].as_string();
+}
+
 void reload_later(const std::string& dir) {
     post([dir] { set_template(dir); });
 }
@@ -490,6 +496,15 @@ void reload_later(const std::string& dir) {
 }
 
 JSP_WEB_API(register_gf_themes) {
+    def("gf/theme.info", [](const Call&) {
+        const std::string root = template_root();
+        if (root.empty()) fail("NOT_FOUND", "no active template");
+        const std::string old = join_path(active_parent(), "." + active_name() + ".old");
+        Json r = Json::object().set("version", template_version(root));
+        std::error_code ec;
+        if (fs::is_regular_file(fs_path(join_path(old, "index.html")), ec)) r.set("previous", template_version(old));
+        return r;
+    });
     def("gf/theme.activate", [](const Call& c) {
         const std::string root = template_root();
         if (root.empty()) fail("NOT_FOUND", "no active template");

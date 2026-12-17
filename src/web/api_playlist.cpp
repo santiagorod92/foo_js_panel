@@ -503,6 +503,14 @@ t_size gf_playlist(const Call& c) {
     return i;
 }
 
+bool file_present(const metadb_handle_ptr& h) {
+    try {
+        return filesystem::g_exists(h->get_path(), fb2k::noAbort);
+    } catch (...) {
+        return true;
+    }
+}
+
 Json gf_added(t_size pl, t_size first, t_size added) {
     return Json::object().set("added", num(added)).set("first", num(first)).set("total", num(playlist_manager::get()->playlist_get_item_count(pl)));
 }
@@ -633,7 +641,55 @@ JSP_WEB_API(register_gf_playlist) {
             if (v < n && !mask.get(v)) mask.set(v, true), removed++;
         pm->playlist_undo_backup(pl);
         pm->playlist_remove_items(pl, mask);
-        return Json::object().set("removed", num(removed)).set("total", num(pm->playlist_get_item_count(pl)));
+        return Json::object().set("removed", num(removed)).set("total", num(pm->playlist_get_item_count(pl))).set("revision", content_version(pl));
+    });
+    def("gf/playlist.replace", [](const Call& c) {
+        auto pm = playlist_manager::get();
+        const t_size pl = gf_playlist(c);
+        check_unlocked(pl, playlist_lock::filter_add | playlist_lock::filter_remove);
+        const Json refs = c.array("tracks");
+        const metadb_handle_list l = gf_handles(refs);
+        if (l.get_count() != refs.items().size()) fail("INVALID_PARAMS", "a track reference is invalid");
+        pm->playlist_undo_backup(pl);
+        pm->playlist_clear(pl);
+        pm->playlist_add_items(pl, l, pfc::bit_array_false());
+        const t_size total = pm->playlist_get_item_count(pl);
+        return Json::object().set("added", num(total)).set("total", num(total)).set("revision", content_version(pl));
+    });
+    def("gf/playlist.relink", [](const Call& c) {
+        auto pm = playlist_manager::get();
+        const t_size pl = gf_playlist(c);
+        check_unlocked(pl, playlist_lock::filter_replace);
+        const bool onlyMissing = c.flag("onlyMissing");
+        const t_size n = pm->playlist_get_item_count(pl);
+        std::vector<std::pair<t_size, metadb_handle_ptr>> todo;
+        size_t skipped = 0;
+        for (const Json& f : c.array("fixes").items()) {
+            const long long index = f["index"].is_number() ? (long long)f["index"].as_number() : -1;
+            metadb_handle_ptr row;
+            if (index < 0 || (t_size)index >= n || !pm->playlist_get_item_handle(row, pl, (t_size)index) || row != gf_handle(f["expected"]))
+                fail("STALE_TARGET", "the playlist changed");
+            const metadb_handle_ptr to = gf_handle(f["replacement"]);
+            if (!to.is_valid()) fail("INVALID_PARAMS", "a replacement is invalid");
+            if (onlyMissing && file_present(row)) skipped++;
+            else todo.emplace_back((t_size)index, to);
+        }
+        if (!todo.empty()) {
+            pm->playlist_undo_backup(pl);
+            for (const auto& [index, to] : todo) pm->playlist_replace_item(pl, index, to);
+        }
+        return Json::object().set("replaced", num(todo.size())).set("skipped", num(skipped)).set("revision", content_version(pl));
+    });
+    def("gf/playlist.undo", [](const Call& c) {
+        const t_size pl = gf_playlist(c);
+        if (c.has("revision") && c.str("revision") != content_version(pl)) return Json::object().set("done", false);
+        const bool done = playlist_manager::get()->playlist_undo_restore(pl);
+        return Json::object().set("done", done).set("revision", content_version(pl));
+    });
+    def("gf/playlist.redo", [](const Call& c) {
+        const t_size pl = gf_playlist(c);
+        const bool done = playlist_manager::get()->playlist_redo_restore(pl);
+        return Json::object().set("done", done).set("revision", content_version(pl));
     });
     def("gf/playlist.clear", [](const Call& c) {
         auto pm = playlist_manager::get();

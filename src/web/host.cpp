@@ -111,7 +111,7 @@ std::string missing_template_page() {
            "<script>document.getElementById('install').onclick = () => window.fb2k && fb2k.invoke('webui.installTemplate');</script>";
 }
 
-constexpr const char* kGfProtocol = "2.5.2";
+constexpr const char* kGfProtocol = "2.6.0";
 
 bool image_name(const std::string& path) {
     const std::string ext = lower(path.substr(path.rfind('.') == std::string::npos ? path.size() : path.rfind('.') + 1));
@@ -783,7 +783,7 @@ Json gf_info(const std::string& window) {
         .set("dataDir", "%profile%")
         .set("window", window)
         .set("platform", platform_name())
-        .set("capabilities", Json::array().push("rgWrite"));
+        .set("capabilities", Json::array().push("rgWrite").push("playlistEdit"));
 }
 
 Json gf_track(const metadb_handle_ptr& h) {

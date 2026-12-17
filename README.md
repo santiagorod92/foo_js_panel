@@ -283,7 +283,8 @@ macOS's traffic lights sit at its left, centred on its buttons. What only Gatefo
 `NOT_SUPPORTED`, and the themes hide it: the equalizer and playback speed, the taskbar and tray,
 Mica, updating the component itself, importing Gatefold 1.x's data. Gatefold 2.x's own *Update* still
 works: it downloads the new release, checks it, and JS Panel puts it in place of the template
-(the previous version is kept for its *Roll back*). A theme can check `fb2k.platform` /
+(the previous version is kept for its *Roll back*). Gatefold 2.6's playlist editing works too: replacing a
+playlist in one step, undoing a removal, and putting tracks whose files moved back in their playlists. A theme can check `fb2k.platform` /
 `gf.info.platform` (`'windows'` or `'macos'`); `<html>` gets the `platform-windows` or `platform-mac`
 class. The theme's own files
 (`storage.*` in Gatefold) live in `foo_js_panel/web-data/<template>/` in the profile. On Windows

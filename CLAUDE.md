@@ -657,9 +657,12 @@ anything repo-specific stays in the repo's own sections.
   template with `install_folder(…, keepOld)` (previous one = `.<name>.old`) and reloads; `gf/theme.rollback` swaps the
   two. On macOS `WebWindow::reload` clears WebKit's memory and disk cache first: WebKit reuses a `<link rel="modulepreload">` script
   from its memory cache across navigations even with `no-cache`/`no-store`, so Gatefold (which preloads all its modules)
-  ran the old version after an update until a restart; WebView2 revalidates them. `capabilities` is only `rgWrite` (`tags.write` takes `replayGain` / `clearReplayGain`, written through
-  `file_info::set_replaygain`, since foobar2000 keeps ReplayGain out of the meta fields), so it never tries
-  `component.update` (Gatefold's Windows DLL). On macOS the bridge script sets `ctrlKey` on key and mouse
+  ran the old version after an update until a restart; WebView2 revalidates them. `capabilities` is `rgWrite` (`tags.write` takes `replayGain` / `clearReplayGain`, written through
+  `file_info::set_replaygain`, since foobar2000 keeps ReplayGain out of the meta fields) and `playlistEdit`
+  (`playlist.replace`, `playlist.relink`, `playlist.undo`/`redo`, whose `revision` is `content_version`: an undo
+  with a stale one answers `done: false`); never `componentUpdate`, so it never tries `component.update`
+  (Gatefold's Windows DLL). `kGfProtocol` follows Gatefold's `HOST_MIN` (`js/version.js`): below it, Gatefold
+  shows its "component older than the interface" note once a day; raise it only with the calls that level adds. On macOS the bridge script sets `ctrlKey` on key and mouse
   events with `metaKey` (capture listeners), so Windows-minded templates take ⌘ as Ctrl.
 - **Web Panel:** the template as a layout element (`kWebPanelGuid`, named "Web Panel": Panels UI finds a hosted
   element by a case-insensitive *contains* match, so a name with "JS Panel" in it would capture
