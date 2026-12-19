@@ -11,7 +11,9 @@ node_modules/
 *.user
 .cache/
 compile_commands.json
-.claude/
+.claude/*
+!.claude/rules/
+!.claude/skills/
 __pycache__/
 *.pyc
 graphify-out/
