@@ -160,6 +160,7 @@ public:
     void save_properties(const std::string& json) override;
     void notify_others(const std::string& name, const std::string& json, const std::vector<NotifyItem>& items) override;
     void reload_script() override;
+    void choose_font();
     std::string profile_path() override;
     std::string component_path() override;
     std::string foobar_path() override;

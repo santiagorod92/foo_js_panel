@@ -3,6 +3,15 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.20.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.19.0...v1.20.0) (2026-12-19)
+
+### Added
+- **A font and size for each panel.** The panel menu's new **Font…** takes a face, a size in pixels
+  and bold, italic or underline (`Segoe UI, 16`). The script then gets that font from
+  `window.GetFontDUI` / `GetFontCUI`, ahead of the layout's and the system's, so a playlist or
+  library panel can have bigger text without zooming the whole window. Leaving it empty goes back
+  to the default.
+
 ## [1.19.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.18.3...v1.19.0) (2026-12-16)
 
 ### Added

@@ -42,6 +42,43 @@ TEST("api util: StringFormat packs alignment, line alignment and trimming") {
     CHECK_EQ(string_format_to_text_flags(0), (unsigned)kWordWrap);
 }
 
+TEST("api util: a panel font is Face, size in px and styles, in any order after the face") {
+    jsp::FontOverride f;
+    CHECK(jsp::parse_font_override("Segoe UI, 16", f));
+    CHECK_EQ(f.face, std::string("Segoe UI"));
+    CHECK_EQ(f.px, 16.f);
+    CHECK_EQ(f.style, 0);
+    CHECK(jsp::parse_font_override("  Helvetica Neue ,bold, 13.5 , Italic,", f));
+    CHECK_EQ(f.face, std::string("Helvetica Neue"));
+    CHECK_EQ(f.px, 13.5f);
+    CHECK_EQ(f.style, jsp::kFontBold | jsp::kFontItalic);
+    CHECK_EQ(jsp::font_override_text(f), std::string("Helvetica Neue, 13.5, bold, italic"));
+    CHECK(jsp::parse_font_override("Menlo", f));
+    CHECK_EQ(f.px, 0.f);
+    CHECK_EQ(jsp::font_override_text(f), std::string("Menlo"));
+    CHECK(!jsp::parse_font_override("", f));
+    CHECK(!jsp::parse_font_override(", 16", f));
+    CHECK(!jsp::parse_font_override("Arial, huge", f));
+    CHECK(!jsp::parse_font_override("Arial, 2", f));
+    CHECK(!jsp::parse_font_override("Arial, 900", f));
+    CHECK_EQ(f.face, std::string("Menlo"));
+}
+
+TEST("api util: panel fonts are kept one line per script, replaced or removed by key") {
+    std::string t = jsp::set_keyed_line("", "%fb2k_profile_path%a.js", "Arial, 14");
+    t = jsp::set_keyed_line(t, "", "Menlo, 12");
+    t = jsp::set_keyed_line(t, "C:\\b.js", "Tahoma");
+    CHECK_EQ(jsp::keyed_line(t, "%fb2k_profile_path%a.js"), std::string("Arial, 14"));
+    CHECK_EQ(jsp::keyed_line(t, ""), std::string("Menlo, 12"));
+    CHECK_EQ(jsp::keyed_line(t, "C:\\b.js"), std::string("Tahoma"));
+    CHECK_EQ(jsp::keyed_line(t, "a.js"), std::string());
+    t = jsp::set_keyed_line(t, "%fb2k_profile_path%a.js", "Arial, 18");
+    CHECK_EQ(jsp::keyed_line(t, "%fb2k_profile_path%a.js"), std::string("Arial, 18"));
+    t = jsp::set_keyed_line(t, "", "");
+    CHECK_EQ(jsp::keyed_line(t, ""), std::string());
+    CHECK_EQ(t, std::string("C:\\b.js\tTahoma\n%fb2k_profile_path%a.js\tArial, 18\n"));
+}
+
 TEST("engine: on_paint draws through gr") {
     t::FakeHost host;
     JsEngine e(host);

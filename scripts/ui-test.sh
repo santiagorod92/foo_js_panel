@@ -124,6 +124,8 @@ VERBOSE='cfg_var.BBE2ECF8-9204-42D9-A7F1-0D5293B95080'
 MCP_ENABLED='cfg_var.6D3B1F84-2A7C-4E19-9B52-C1087FE34D26'
 MCP_TOKEN='cfg_var.0E8C4A17-93D2-4B6F-A83E-5F21B97C06D4'
 MCP_TEST_TOKEN='ui-test-token-0123456789abcdef'
+PANEL_FONTS='cfg_var.805DA140-A5DF-4406-ACDB-8068D8D07D54'
+SMOKE_FONT='Courier New, 17, bold'
 MCP_EXPECT=('foo_js_panel .* QuickJS' 'mcp: ready' 'server listening on http://127[.]0[.]0[.]1:[0-9]+/mcp' 'mcp: applied' 'mcp: click 20,20 n=1')
 SKIN=panels-ui-embed
 [ "$SCENARIO" = windowless ] && SKIN=panels-ui-windowless
@@ -134,9 +136,9 @@ EXPECT=('foo_js_panel .* QuickJS' 'smoke: loaded, include ok' 'smoke: size ' 'sm
         'smoke: timeout ok' 'smoke: timer ok' 'smoke: paint .* ticks=3' 'smoke: navidrome available='
         'smoke: properties runs=[0-9]+' 'smoke: paths profile=true foobar=true version=[0-9]' 'smoke: menu Playback/Stop=true nope=false'
         'smoke: library=[0-9]+ tracks=[0-9]+ query=[0-9]+' 'smoke: plman playlists=[0-9]+ .* guid=true noguid=-1' 'smoke: notify from [0-9]+ to [0-9]+' 'smoke: menus built' 'smoke: pixels ff386898 fff80808:1$' 'smoke: activex fso=hello files=1 gone=true reg=10 ui=0 timers=function'
-        'smoke: state outputs=[1-9][0-9]* active=1 dsp=[0-9]+ rg=true lock=AddItems\+RenamePlaylist/JS Panel unlocked=0 charset=0 map=AB' 'smoke: state-cb top=(true|false)'
+        'smoke: state outputs=[1-9][0-9]* active=1 dsp=[0-9]+ rg=true lock=AddItems\+RenamePlaylist/foo_js_panel unlocked=0 charset=0 map=AB' 'smoke: state-cb top=(true|false)'
         'smoke: script command run=true' 'smoke: main menu 2' 'smoke: tooltip smoke tooltip [0-9]+' 'smoke: zh simp=true trad=true sel=number scrollbar=true' 'smoke: recycle gone=true'
-        'smoke: theme dui=ff[0-9a-f]{6},ff[0-9a-f]{6} cui=ff[0-9a-f]{6} font=.+ [0-9]+ sys=ff[0-9a-f]{6}'
+        'smoke: theme dui=ff[0-9a-f]{6},ff[0-9a-f]{6} cui=ff[0-9a-f]{6} font=Courier New 17 style=1 playlists=Courier New console-own=true sys=ff[0-9a-f]{6}'
         'smoke: fonts segoe=true semibold=true nope=false'
         'smoke: ini write=true read=[0-9]+,js panel missing=def package=null' 'smoke: queue found=true contents=[1-9][0-9]* removed=true'
         'smoke: queue-cb origin=0' 'smoke: add-locations items=1' 'smoke: module answer=42' 'smoke: fetch TypeError'
@@ -262,6 +264,8 @@ mac_restore() {
   m "MAC_LOCAL_STATE='$MAC_LOCAL_STATE' '$MAC_REPO/scripts/mac-local.sh' --restore"
   if [ -n "$MAC_PREV_VERBOSE" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',$MAC_PREV_VERBOSE);\""
   else m "sqlite3 '$MAC_DB' \"delete from configInts where name='$VERBOSE';\""; fi
+  if [ -n "$MAC_PREV_PANEL_FONTS" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('$PANEL_FONTS',cast(X'$MAC_PREV_PANEL_FONTS' as text));\""
+  else m "sqlite3 '$MAC_DB' \"delete from configStrings where name='$PANEL_FONTS';\""; fi
   if [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; then
     if [ -n "$MAC_PREV_MCP" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',$MAC_PREV_MCP);\""
     else m "sqlite3 '$MAC_DB' \"delete from configInts where name='$MCP_ENABLED';\""; fi
@@ -294,6 +298,7 @@ mac_smoke() {
   MAC_PREV_VERBOSE="$(m "sqlite3 '$MAC_DB' \"select value from configInts where name='$VERBOSE'\"")"
   MAC_PREV_MCP="$(m "sqlite3 '$MAC_DB' \"select value from configInts where name='$MCP_ENABLED'\"")"
   MAC_PREV_MCP_TOKEN="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='$MCP_TOKEN'\"")"
+  MAC_PREV_PANEL_FONTS="$(m "sqlite3 '$MAC_DB' \"select hex(value) from configStrings where name='$PANEL_FONTS'\"")"
   local crashes_before; crashes_before="$(mac_crashes)"
   trap mac_restore EXIT
   if [ "$SCENARIO" = catrox ]; then
@@ -327,6 +332,7 @@ mac_smoke() {
   mac_quit
   m "MAC_LOCAL_STATE='$MAC_LOCAL_STATE' '$MAC_REPO/scripts/mac-local.sh' --panels-ui --skin '$MAC_REPO/tests/skins/$SKIN' --script '$script'"
   m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',1);\""
+  [ "$SCENARIO" = smoke ] && m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('$PANEL_FONTS','$script'||char(9)||'$SMOKE_FONT'||char(10));\""
   { [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; } && m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',1); insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');\""
   if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ] || [ "$SCENARIO" = navidrome ]; then
     MAC_PREV_MODULE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
@@ -592,6 +598,7 @@ win11_arm_restore() {
   fi
   "$VM" cfg "$web insert or replace into configStrings(name,value) values('$ACTIVE_SKIN','$VM_PREV');
              delete from configStrings where name='$DEFAULT_SCRIPT'; delete from configInts where name='$VERBOSE';
+             delete from configStrings where name='$PANEL_FONTS';
              delete from configInts where name='$MCP_ENABLED'; delete from configStrings where name='$MCP_TOKEN';" >/dev/null 2>&1 || true
   [ -n "${VM_TUNNEL:-}" ] && kill "$VM_TUNNEL" 2>/dev/null
   local d
@@ -670,6 +677,8 @@ win11_arm_smoke() {
   sql="insert or replace into configStrings(name,value) values('$ACTIVE_SKIN','$SKIN');
        insert or replace into configStrings(name,value) values('$DEFAULT_SCRIPT','C:\\Users\\tester\\AppData\\Local\\Temp\\jsp-scripts\\$SCENARIO.js');
        insert or replace into configInts(name,value) values('$VERBOSE',1);"
+  [ "$SCENARIO" = smoke ] && sql+="
+       insert or replace into configStrings(name,value) values('$PANEL_FONTS','C:\\Users\\tester\\AppData\\Local\\Temp\\jsp-scripts\\smoke.js'||char(9)||'$SMOKE_FONT'||char(10));"
   { [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; } && sql+="
        insert or replace into configInts(name,value) values('$MCP_ENABLED',1);
        insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');"

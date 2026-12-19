@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <array>
 #include <string>
@@ -488,6 +490,80 @@ inline pui::gfx::FontSpec font_spec(const std::string& name, float px, int style
     s.italic = (style & kFontItalic) != 0;
     s.underline = (style & kFontUnderline) != 0;
     return s;
+}
+
+struct FontOverride {
+    std::string face;
+    float px = 0;
+    int style = 0;
+};
+
+inline std::string trim_spaces(const std::string& s) {
+    const size_t b = s.find_first_not_of(" \t");
+    if (b == std::string::npos) return {};
+    return s.substr(b, s.find_last_not_of(" \t") - b + 1);
+}
+
+inline bool parse_font_override(const std::string& text, FontOverride& out) {
+    FontOverride f;
+    size_t start = 0;
+    for (bool first = true; start <= text.size(); first = false) {
+        const size_t comma = text.find(',', start);
+        const std::string part = trim_spaces(text.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+        start = comma == std::string::npos ? text.size() + 1 : comma + 1;
+        std::string lower = part;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        if (first) f.face = part;
+        else if (lower.empty()) continue;
+        else if (lower == "bold") f.style |= kFontBold;
+        else if (lower == "italic") f.style |= kFontItalic;
+        else if (lower == "underline") f.style |= kFontUnderline;
+        else if (lower.find_first_not_of("0123456789.") == std::string::npos) {
+            const float px = std::strtof(lower.c_str(), nullptr);
+            if (px < 4 || px > 200) return false;
+            f.px = px;
+        } else return false;
+    }
+    if (f.face.empty()) return false;
+    out = f;
+    return true;
+}
+
+inline std::string font_override_text(const FontOverride& f) {
+    std::string s = f.face;
+    if (f.px > 0) {
+        char n[16];
+        snprintf(n, sizeof n, "%g", f.px);
+        s += std::string(", ") + n;
+    }
+    if (f.style & kFontBold) s += ", bold";
+    if (f.style & kFontItalic) s += ", italic";
+    if (f.style & kFontUnderline) s += ", underline";
+    return s;
+}
+
+inline std::string keyed_line(const std::string& table, const std::string& key) {
+    for (size_t at = 0; at < table.size();) {
+        size_t end = table.find('\n', at);
+        if (end == std::string::npos) end = table.size();
+        const size_t tab = table.find('\t', at);
+        if (tab < end && table.compare(at, tab - at, key) == 0) return table.substr(tab + 1, end - tab - 1);
+        at = end + 1;
+    }
+    return {};
+}
+
+inline std::string set_keyed_line(const std::string& table, const std::string& key, const std::string& value) {
+    std::string out;
+    for (size_t at = 0; at < table.size();) {
+        size_t end = table.find('\n', at);
+        if (end == std::string::npos) end = table.size();
+        const size_t tab = table.find('\t', at);
+        if (tab < end && table.compare(at, tab - at, key) != 0) out += table.substr(at, end - at) + "\n";
+        at = end + 1;
+    }
+    if (!value.empty()) out += key + "\t" + value + "\n";
+    return out;
 }
 
 struct PanelState {

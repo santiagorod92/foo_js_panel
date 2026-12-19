@@ -29,6 +29,7 @@ constexpr GUID kMcpGroupGuid = { 0x47A2C9E5, 0x1B86, 0x4D3F, { 0x8E, 0x07, 0x92,
 constexpr GUID kWebTemplateCmdGuid = { 0x5F81C3A6, 0x2E47, 0x4D19, { 0x9B, 0x6A, 0x83, 0x0D, 0xF4, 0x27, 0xC5, 0x1E } };
 constexpr GUID kWebImportCmdGuid = { 0x1C94E7B2, 0x8A35, 0x4F60, { 0xA7, 0x2D, 0x5E, 0x19, 0xB3, 0x06, 0xC8, 0x4F } };
 constexpr GUID kPrefsCmdGuid = { 0x2A6E4F91, 0xC7B3, 0x4D08, { 0x9E, 0x52, 0x1F, 0x8D, 0x63, 0xA0, 0xB7, 0x4C } };
+constexpr GUID kPanelFontsGuid = { 0x805DA140, 0xA5DF, 0x4406, { 0xAC, 0xDB, 0x80, 0x68, 0xD8, 0xD0, 0x7D, 0x54 } };
 constexpr GUID kDefaultScriptGuid = { 0x4876F6EE, 0xF0D3, 0x47D7, { 0xBF, 0xA4, 0x58, 0xD6, 0x77, 0xFC, 0x9A, 0xDF } };
 
 cfg_bool cfg_verbose(kVerboseGuid, false);
@@ -36,6 +37,7 @@ cfg_string cfg_default_script(kDefaultScriptGuid, "");
 cfg_bool cfg_navidrome_library(kNavidromeLibraryGuid, true);
 cfg_bool cfg_hot_reload(kHotReloadGuid, true);
 cfg_bool cfg_scale_dpi(kScaleDpiGuid, false);
+cfg_string cfg_panel_fonts(kPanelFontsGuid, "");
 
 #ifdef _WIN32
 constexpr bool kCaselessPaths = true;
@@ -317,6 +319,17 @@ std::string script_from_stored(const std::string& stored) { return expand_portab
 std::string default_script() { return script_from_stored(cfg_default_script.get().c_str()); }
 
 void set_default_script(const std::string& path) { cfg_default_script = stored_script_path(path).c_str(); }
+
+std::string panel_font(const std::string& path) { return keyed_line(cfg_panel_fonts.get().c_str(), stored_script_path(path)); }
+
+void set_panel_font(const std::string& path, const std::string& spec) {
+    const std::string key = stored_script_path(path);
+    if (keyed_line(cfg_panel_fonts.get().c_str(), key) == spec) return;
+    cfg_panel_fonts = set_keyed_line(cfg_panel_fonts.get().c_str(), key, spec).c_str();
+    log::info("settings", "panel font of " + (path.empty() ? std::string("the built-in sample") : path) + ": " + (spec.empty() ? "reset" : spec));
+    for (Panel* p : Panel::live())
+        if (stored_script_path(p->script_path()) == key) p->reload_script();
+}
 
 void keep_original(const std::string& path) {
     std::error_code ec;

@@ -451,6 +451,12 @@ anything repo-specific stays in the repo's own sections.
   `endedAtPoint:operation:` and returns that operation as a `DROPEFFECT`, as Windows' modal `DoDragDrop` does.
   `make win11-arm-dragdrop` drives a real drag (`win11-arm.sh tap drag,…`); `make mac-dragdrop`
   does the same with `mac-click.sh … drag` and moves this Mac's pointer.
+- **Panel fonts:** the panel menu's *Font…* (`Panel::choose_font`, an `input_box`) stores
+  `Face[, px][, bold][, italic][, underline]` (`parse_font_override`, the format of Panels UI's `font.*`)
+  per stored script path, like the properties, as `key\tspec` lines in `cfg_var.805DA140-…`
+  (`keyed_line`/`set_keyed_line`). `Panel::ui_font` answers it before Panels UI's `get_font` and the host,
+  for every kind but the console (5), and a change reloads the panels running that script, since most
+  scripts read their fonts once. The `smoke` UI scenario sets it and asserts `GetFontDUI`.
 - **UI colours and fonts:** the engine maps DUI and CUI kinds to `UiColour` (CUI kinds go to their DUI
   equivalents: there's no Columns UI SDK here) and keeps a dark table as the fallback. Windows asks
   the element's `ui_element_instance_callback` (`query_std_color`, `getSysColor`, `query_font_ex`);

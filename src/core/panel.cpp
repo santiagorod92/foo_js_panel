@@ -28,7 +28,7 @@ namespace jsp {
 
 namespace {
 
-enum PanelCommand { kEdit = 1, kChoose, kReload, kSample, kImportPackage, kExportPackage, kSamples = 100 };
+enum PanelCommand { kEdit = 1, kChoose, kReload, kSample, kImportPackage, kExportPackage, kFont, kSamples = 100 };
 constexpr int kWatchTimer = 0x7FFF0001;
 constexpr int kWatchMs = 1000;
 
@@ -798,6 +798,7 @@ void Panel::context_menu(int x, int y) {
         gallery.children.push_back(m);
     }
     items.push_back(gallery);
+    add(kFont, panel_font(m_path).empty() ? "Font…" : "Font… (custom)");
     MenuItem separator;
     separator.separator = true;
     items.push_back(separator);
@@ -820,7 +821,29 @@ void Panel::context_menu(int x, int y) {
     case kSample: set_script(std::string()); break;
     case kImportPackage: import_package(); break;
     case kExportPackage: export_package(); break;
+    case kFont: choose_font(); break;
     default: break;
+    }
+}
+
+void Panel::choose_font() {
+    std::string spec = panel_font(m_path);
+    const std::string prompt = "Font this panel's script gets from window.GetFontDUI / GetFontCUI:\n"
+                               "Face[, size in px][, bold][, italic][, underline], e.g. Segoe UI, 16\n"
+                               "Empty: the layout's or the system's font.";
+    for (;;) {
+        if (!m_surface.input_box(prompt, "JS Panel font", spec)) return;
+        FontOverride f;
+        if (trim_spaces(spec).empty()) {
+            set_panel_font(m_path, {});
+            return;
+        }
+        if (parse_font_override(spec, f)) {
+            set_panel_font(m_path, font_override_text(f));
+            return;
+        }
+        m_surface.message_box("Couldn't read \"" + spec + "\": write a font name, then optionally a size between 4 and 200 px and bold, italic or underline, separated by commas.",
+                              "JS Panel", 0x30);
     }
 }
 
@@ -1691,6 +1714,14 @@ bool Panel::ui_colour(UiColour kind, uint32_t& argb) {
 }
 
 bool Panel::ui_font(int kind, UiFont& font) {
+    FontOverride own;
+    if (kind != 5 && parse_font_override(panel_font(m_path), own)) {
+        m_surface.ui_font(kind, font);
+        font.face = own.face;
+        if (own.px > 0) font.px = own.px;
+        font.style = own.style;
+        return true;
+    }
     const bool host = m_surface.ui_font(kind, font);
     const std::string name = panels_ui_panel_name();
     auto v2 = panels_ui_service_v2();

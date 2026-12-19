@@ -112,7 +112,8 @@ console.log('smoke: tooltip ' + tip.Text);
 const hex = c => (c >>> 0).toString(16);
 const uiFont = window.GetFontDUI(0);
 console.log('smoke: theme dui=' + hex(window.GetColourDUI(0)) + ',' + hex(window.GetColourDUI(1)) + ' cui=' + hex(window.GetColourCUI(4)) +
-            ' font=' + uiFont.Name + ' ' + uiFont.Size + ' sys=' + hex(utils.GetSysColour(5)));
+            ' font=' + uiFont.Name + ' ' + uiFont.Size + ' style=' + uiFont.Style + ' playlists=' + window.GetFontDUI(3).Name +
+            ' console-own=' + (window.GetFontDUI(5).Name !== uiFont.Name) + ' sys=' + hex(utils.GetSysColour(5)));
 console.log('smoke: fonts segoe=' + utils.CheckFont('Segoe UI') + ' semibold=' + utils.CheckFont('Segoe UI Semibold') + ' nope=' + utils.CheckFont('Nope Font Xyz'));
 const ini = fb.ProfilePath + 'foo_js_panel/smoke-' + window.ID + '.ini';
 const iniOk = utils.WriteINI(ini, 'Smoke', 'Run', String(runs)) && utils.WriteINI(ini, 'Smoke', 'name', 'js panel');

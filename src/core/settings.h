@@ -7,6 +7,8 @@ bool verbose_logging();
 void set_verbose_logging(bool on);
 std::string default_script();
 void set_default_script(const std::string& path);
+std::string panel_font(const std::string& path);
+void set_panel_font(const std::string& path, const std::string& spec);
 bool navidrome_in_library();
 void set_navidrome_in_library(bool on);
 bool hot_reload();
