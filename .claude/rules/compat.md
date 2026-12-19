@@ -74,7 +74,7 @@ paths:
   third-party code: they're run locally with `render_script --sandbox` (23/24; `Preprocessor`
   needs a file copied next to foobar2000.exe), and `tests/scripts/wsh.js` is our own script with
   their patterns.
-- **Columns UI layout converter:** lives in Panels UI (`src/core/fcl_import.cpp`, its CLAUDE.md
+- **Columns UI layout converter:** lives in Panels UI (`src/core/fcl_import.cpp`, its AGENTS.md
   has the `.fcl` and Panel Stack Splitter formats). JS Panel's side is what the converted scripts
   call: `RefreshPSS()` / the "Panel Stack Splitter" main-menu command toggle the `pss.refresh`
   pvar through `panelsui`. Panels UI defers `SKIN:`/`WIZARD:`/`MENU` actions asked through the
