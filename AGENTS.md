@@ -182,8 +182,21 @@ anything repo-specific stays in the repo's own sections.
   gotcha that reading the code won't reveal; history and detail go in the commit message.
 - **Agent instructions:** `AGENTS.md` is the project rules file for every coding agent. Claude Code
   reads it directly (since 2.1.277) as long as no `CLAUDE.md` exists in the repo or a parent folder,
-  so don't add one. Notes for one area live in `.claude/rules/` (Claude Code loads each with the
-  files its `paths:` cover; other agents open them by name) and workflows in `.claude/skills/`.
+  so don't add one. Notes for one area live in `docs/agents/rules/` (each one's `paths:` says which
+  files it covers; open it before touching them) and workflows in `docs/agents/skills/`. `.claude/`
+  stays untracked: `make hooks` links `.claude/rules` and `.claude/skills` there, so Claude Code
+  still loads them by path.
+- **Conventions check:** `scripts/conventions-check.py` (same file in every repo) checks what can
+  be checked mechanically: one final newline, no trailing whitespace or invisible Unicode, no code
+  comments (C++ raw strings and `tests/` script fixtures are data), Conventional Commit subjects
+  without AI attribution, a `CHANGELOG.md` section for the next version once a releasing commit
+  exists, `paths-ignore` against the files CI really uses, and the shared files against the sibling
+  checkouts (this section, `release-notes.sh`, `version.sh`, the vendored contract header).
+  `make hooks` (once per clone) installs the git hooks in `.githooks/` (pre-commit, commit-msg,
+  pre-push) and Claude Code's hooks from `docs/agents/claude-settings.json` (an edit is checked
+  as it's made, a commit is blocked until the git hooks are in). `make conventions-check` runs it
+  all; CI's `conventions.yml` runs it on every push and PR without the sibling checks. Shared
+  files changed in one repo fail the others' pre-push until they get the same change.
 - **README:** every user-visible change updates the README in the same change.
 - **Make targets:** a command run more than once, or with easy-to-forget flags, becomes a
   `make` target.
@@ -273,14 +286,14 @@ anything repo-specific stays in the repo's own sections.
   `render_script --sandbox PROFILE` refuses every write, move or delete outside the theme's
   profile (`JsHost::may_write`, checked by every FSO/`utils` write) and the renderer has no shell,
   network or clipboard. Still run it only on a theme the user asked for, never from CI.
-- Everything else is in `.claude/rules/`, loaded with the files it covers: `engine.md` (JsEngine,
+- Everything else is in `docs/agents/rules/`, loaded with the files it covers: `engine.md` (JsEngine,
   preludes, canvas mapping), `host.md` (Panel, platform windows, editor, drag and drop, windowless),
   `compat.md` (JSP3/WSH layers, ActiveX stand-ins, themes, theme tooling), `web-ui.md`, `mcp.md`,
   `caches.md`, `preferences.md`.
 
 ## Release publishing
 - foobar2000.org publishing through n8n: the `release-publishing` skill
-  (`.claude/skills/release-publishing/SKILL.md`).
+  (`docs/agents/skills/release-publishing/SKILL.md`).
 
 ## Repo conventions
 - Remote: `origin` → github.com/santiagorod92/foo_js_panel. Branch `main`.
@@ -303,7 +316,7 @@ anything repo-specific stays in the repo's own sections.
 
 ## Build
 - `./build.sh` (`WIN_ARCH=x64|arm64ec|x86`) and `./scripts/mac-build.sh`, same toolchain, flags
-  and gotchas as foo_ui_panels (its `.claude/rules/build.md`; `cmake/` and
+  and gotchas as foo_ui_panels (its `docs/agents/rules/build.md`; `cmake/` and
   `scripts/ucrt-arm64ec-lib.sh` are copies). `scripts/toolchain.sh` also resolves `PANELS_UI_SRC`.
 - `third_party/quickjs/VERSION` would shadow `<version>` on case-insensitive file systems (macOS),
   breaking libc++: the file is `VERSION.txt`.
@@ -312,4 +325,4 @@ anything repo-specific stays in the repo's own sections.
 
 ## Runtime testing
 - The cross-platform verification rule is in "Working rule" above. The `make mac-*` / `mac-vm-*` /
-  `win11-arm-*` scenario catalogue is the `vm-testing` skill (`.claude/skills/vm-testing/SKILL.md`).
+  `win11-arm-*` scenario catalogue is the `vm-testing` skill (`docs/agents/skills/vm-testing/SKILL.md`).

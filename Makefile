@@ -1,4 +1,4 @@
-.PHONY: help build build-arm64ec build-x86 build-all deploy launch run kill clean check-portable test win-test \
+.PHONY: help hooks conventions-check build build-arm64ec build-x86 build-all deploy launch run kill clean check-portable test win-test \
 	mac-build mac-local mac-smoke mac-demo mac-restore render theme-check themes-check jsp3-check mac-shot mac-click ui-smoke win11-arm win11-arm-deploy win11-arm-test win11-arm-smoke win11-arm-menus win11-arm-images win11-arm-wheel win11-arm-audio mac-vm-audio win11-arm-dragdrop win11-arm-dragdrop-windowless mac-dragdrop win11-arm-jsp3 mac-jsp3 win11-arm-wsh mac-wsh mac-vm-wsh win11-arm-reload mac-reload win11-arm-editor mac-import win11-arm-import mac-vm mac-vm-smoke mac-vm-jsp3 mac-vm-reload mac-vm-menus mac-vm-layout mac-vm-webui mac-vm-webui-gf mac-vm-webpanel win11-arm-webui win11-arm-webui-gf mac-vm-navidrome win11-arm-navidrome win11-arm-webpanel mac-vm-editor mac-windowless mac-vm-windowless mac-vm-catrox win11-arm-catrox win11-arm-windowless mac-vm-textdisplay win11-arm-textdisplay mac-vm-features win11-arm-features mac-mcp mac-vm-mcp win11-arm-mcp
 
 help:
@@ -15,6 +15,8 @@ help:
 	@echo "  clean           remove build/, build-arm64ec/, build-x86/ and build-mac/"
 	@echo "  check-portable  compile src/core, src/mcp and src/web for a non-Windows host (no Windows headers)"
 	@echo "  test            build + run the host-side unit tests (tests/, ASan/UBSan; Linux and macOS)"
+	@echo "  hooks           install the git hooks (.githooks) and Claude Code hooks, link .claude/rules and skills; once per clone"
+	@echo "  conventions-check scripts/conventions-check.py: files, commits, CHANGELOG, paths-ignore, shared files vs ../ siblings"
 	@echo "  win-test        the same unit tests built for Windows with clang-cl, run under wine (Linux)"
 	@echo "  mac-build       build the macOS bundle (build-mac/foo_js_panel.component, universal)"
 	@echo "  mac-local       mac-build, then install it into this Mac's foobar2000 and launch it"
@@ -95,6 +97,12 @@ check-portable:
 	  $(CXX_HOST) -std=c++20 -fsyntax-only -DNDEBUG -isystem $(SDK_ROOT) -isystem $(SDK_ROOT)/foobar2000 \
 	    -Isrc -I$(PANELS_UI_SRC) -Ithird_party/quickjs -Ithird_party/miniz $$f; \
 	done; echo "portable: ok"
+
+hooks:
+	python3 scripts/conventions-check.py install
+
+conventions-check:
+	python3 scripts/conventions-check.py all
 
 test:
 	CXX_HOST=$(CXX_HOST) CC_HOST=$(CC_HOST) ./scripts/run-unit-tests.sh host

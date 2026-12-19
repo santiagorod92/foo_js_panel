@@ -4286,7 +4286,7 @@ const char* const kPrelude = R"JS(
     const blockTags = ['P', 'DIV', 'UL', 'OL', 'DL', 'TABLE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SECTION', 'HEADER', 'FOOTER', 'BLOCKQUOTE', 'PRE', 'FORM', 'HR'];
     const implicitClose = { LI: ['LI', 'P'], DT: ['DT', 'DD', 'P'], DD: ['DT', 'DD', 'P'], TR: ['TR', 'TD', 'TH'], TD: ['TD', 'TH'], TH: ['TD', 'TH'], OPTION: ['OPTION'] };
     for (const t of blockTags) implicitClose[t] = [...(implicitClose[t] || []), 'P'];
-    const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+    const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
     const charRef = e => {
         const n = e[0] === 'x' || e[0] === 'X' ? parseInt(e.slice(1), 16) : parseInt(e, 10);
         return n > 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : null;

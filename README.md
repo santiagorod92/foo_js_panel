@@ -635,6 +635,7 @@ the output of *Copy diagnostics*. It's redacted: your home folder becomes `~` an
 | **macOS** | CMake + Ninja (Xcode tools), universal arm64 + x86_64, macOS 11+ | |
 
 ```
+make hooks         # once per clone: git hooks running scripts/conventions-check.py (also CI's Conventions workflow)
 make test          # unit tests (engine + API on a recording canvas), ASan/UBSan
 make build-all     # Windows x64, ARM64EC, x86 + the macOS bundle
 make mac-smoke     # smoke test in this Mac's foobar2000, hosted by Panels UI
