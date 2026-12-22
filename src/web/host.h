@@ -70,7 +70,7 @@ Json gf_info(const std::string& window);
 std::string data_dir();
 bool origin_migrated();
 void mark_origin_migrated(std::size_t values, const std::string& origin);
-Json gf_track(const metadb_handle_ptr& h);
+Json gf_track(const metadb_handle_ptr& h, bool wide = false);
 metadb_handle_ptr gf_handle(const Json& ref);
 metadb_handle_list gf_handles(const Json& refs);
 std::string gf_art_url(const metadb_handle_ptr& h, const std::string& type = "front");
@@ -101,6 +101,11 @@ bool open_url(const std::string& url);
 Json spawn_process(const std::string& executable, const std::vector<std::string>& args, const std::string& cwd, long long waitMs);
 int popup_menu(WebWindow* window, const Menu& menu);
 std::string platform_name();
+struct PowerState {
+    bool onBattery = false, saver = false;
+    int percent = -1;
+};
+PowerState power_state();
 std::string bridge_transport();
 
 }

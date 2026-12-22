@@ -798,6 +798,16 @@ namespace jsp::web {
 
 std::string platform_name() { return "windows"; }
 
+PowerState power_state() {
+    PowerState p;
+    SYSTEM_POWER_STATUS st{};
+    if (!GetSystemPowerStatus(&st)) return p;
+    p.onBattery = st.ACLineStatus == 0;
+    p.saver = st.SystemStatusFlag == 1;
+    if (st.BatteryLifePercent <= 100 && !(st.BatteryFlag & 128)) p.percent = st.BatteryLifePercent;
+    return p;
+}
+
 std::string bridge_transport() {
     return "  const W = window.chrome.webview;\n"
            "  const pending = new Map();\n"

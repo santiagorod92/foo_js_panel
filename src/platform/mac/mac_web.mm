@@ -1,6 +1,8 @@
 #import <Cocoa/Cocoa.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <WebKit/WebKit.h>
+#include <IOKit/ps/IOPSKeys.h>
+#include <IOKit/ps/IOPowerSources.h>
 #include "../../fb2k.h"
 #include "../../core/log.h"
 #include "../../web/host.h"
@@ -762,6 +764,28 @@ static Json body_json(WKScriptMessage* msg) {
 namespace jsp::web {
 
 std::string platform_name() { return "macos"; }
+
+PowerState power_state() {
+    PowerState p;
+    NSProcessInfo* info = [NSProcessInfo processInfo];
+    if ([info respondsToSelector:@selector(isLowPowerModeEnabled)]) p.saver = info.lowPowerModeEnabled;
+    CFTypeRef blob = IOPSCopyPowerSourcesInfo();
+    if (!blob) return p;
+    CFStringRef source = IOPSGetProvidingPowerSourceType(blob);
+    p.onBattery = source && CFStringCompare(source, CFSTR(kIOPMBatteryPowerKey), 0) == kCFCompareEqualTo;
+    CFArrayRef list = IOPSCopyPowerSourcesList(blob);
+    for (CFIndex i = 0; list && i < CFArrayGetCount(list); i++) {
+        CFDictionaryRef d = IOPSGetPowerSourceDescription(blob, CFArrayGetValueAtIndex(list, i));
+        if (!d || !CFEqual((CFStringRef)CFDictionaryGetValue(d, CFSTR(kIOPSTypeKey)), CFSTR(kIOPSInternalBatteryType))) continue;
+        int now = 0, max = 0;
+        CFNumberRef n = (CFNumberRef)CFDictionaryGetValue(d, CFSTR(kIOPSCurrentCapacityKey)), m = (CFNumberRef)CFDictionaryGetValue(d, CFSTR(kIOPSMaxCapacityKey));
+        if (n && m && CFNumberGetValue(n, kCFNumberIntType, &now) && CFNumberGetValue(m, kCFNumberIntType, &max) && max > 0) p.percent = std::clamp(now * 100 / max, 0, 100);
+        break;
+    }
+    if (list) CFRelease(list);
+    CFRelease(blob);
+    return p;
+}
 
 std::string bridge_transport() {
     return "  const H = window.webkit.messageHandlers;\n"

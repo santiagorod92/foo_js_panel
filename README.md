@@ -289,11 +289,11 @@ are there. With Gatefold 2.x the window has no system title bar: Gatefold's own 
 and a double click on it maximizes it. On Windows its own minimize, maximize and close buttons work
 the window; on macOS (where a double click zooms, as *System Settings* says) they're hidden and
 macOS's traffic lights sit at its left, centred on its buttons. What only Gatefold's or foo_ui_webview2's Windows components do answers `UNSUPPORTED` /
-`NOT_SUPPORTED`, and the themes hide it: the equalizer and playback speed, the taskbar and tray,
+`NOT_SUPPORTED`, and the themes hide it: playback speed, the taskbar and tray,
 Mica, updating the component itself, importing Gatefold 1.x's data. Gatefold 2.x's own *Update* still
 works: it downloads the new release, checks it, and JS Panel puts it in place of the template
 (the previous version is kept for its *Roll back*). Gatefold 2.6's playlist editing works too: replacing a
-playlist in one step, undoing a removal, and putting tracks whose files moved back in their playlists. A theme can check `fb2k.platform` /
+playlist in one step, undoing a removal, and putting tracks whose files moved back in their playlists. When the library changes (new or removed files, edited tags, play counts, the Navidrome library arriving), Gatefold 2.x gets only the tracks that changed instead of reading the whole library again. Gatefold's equalizer works too, graphic (10 bands) and parametric (bells, shelves, low and high cuts, auto gain): JS Panel adds its own *JS Panel equalizer* to foobar2000's DSP chain the first time you switch it on, and while it's off it leaves the sound untouched. On a laptop Gatefold also learns when you're on battery or in Low Power Mode / battery saver, and slows its animations down as it does on Windows. A theme can check `fb2k.platform` /
 `gf.info.platform` (`'windows'` or `'macos'`); `<html>` gets the `platform-windows` or `platform-mac`
 class. The theme's own files
 (`storage.*` in Gatefold) live in `foo_js_panel/web-data/<template>/` in the profile. On Windows

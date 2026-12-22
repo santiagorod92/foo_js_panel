@@ -3,6 +3,28 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.21.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.20.0...v1.21.0) (2026-12-22)
+
+### Added
+- **Web UI: Gatefold follows library changes track by track.** When a file is added, removed or
+  retagged, or a play count changes, Gatefold now gets just those tracks instead of reading the
+  whole library again, so a big library stays quick while you play.
+- **Web UI: Gatefold's equalizer.** The *Sound* panel's equalizer now works on macOS and Windows:
+  the 10-band graphic one with Gatefold's presets, and the parametric one (bells, shelves, low and
+  high cuts) with auto gain. Switching it on adds *JS Panel equalizer* to foobar2000's DSP chain;
+  switched off, it leaves the sound untouched.
+- **Web UI: battery and Low Power Mode.** Gatefold now knows when the computer runs on battery or in
+  Low Power Mode (battery saver on Windows) and lowers its animation rate, as its own component does.
+
+### Fixed
+- Gatefold no longer waits about ten seconds after starting before it fills its library views and
+  *Recently added*: the Navidrome library now loads as the Web UI starts, before the page asks for it,
+  instead of arriving a moment later and making Gatefold hold its background work.
+- Gatefold's *Sound* panel no longer offers its Windows installer for playback speed on macOS: the
+  speed card is hidden where JS Panel can't change the speed.
+- Gatefold's library list no longer repeats tracks in a library of more than 25,000 tracks: reading
+  it in parts now starts each part where the previous one ended.
+
 ## [1.20.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.19.0...v1.20.0) (2026-12-19)
 
 ### Added

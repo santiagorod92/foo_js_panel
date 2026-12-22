@@ -825,7 +825,9 @@ JSP_WEB_API(register_gf_config) {
             },
             reply);
     });
-    for (const char* m : { "eq.get", "eq.set", "speed.get", "speed.set", "system.power", "host.importOld", "host.restart", "component.update",
+    for (const char* m : { "speed.get", "speed.set" })
+        def((std::string("gf/") + m).c_str(), [](const Call&) -> Json { fail("NOT_AVAILABLE", "playback speed needs Gatefold's own component"); });
+    for (const char* m : { "host.importOld", "host.restart", "component.update",
                            "taskbar.setButtons", "taskbar.updateButton", "taskbar.setProgress", "tray.show",
                            "tray.hide", "tray.setTooltip", "tray.setMenu", "tray.updateItem", "tray.setHide", "input.playerShortcut", "misc.exit" }) {
         def((std::string("gf/") + m).c_str(), [](const Call&) -> Json { fail("UNSUPPORTED", "not available in this host"); });

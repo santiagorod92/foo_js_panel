@@ -344,5 +344,6 @@ MenuSourcePtr menu_tree_source(menu_tree_item::ptr root);
 metadb_handle_list navidrome_library_items();
 bool in_navidrome_library(const metadb_handle_ptr& h);
 void on_navidrome_library(std::function<void(metadb_handle_list_cref)> fn);
+void preload_navidrome_library();
 
 }

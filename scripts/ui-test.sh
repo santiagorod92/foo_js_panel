@@ -206,9 +206,9 @@ WEBUI_EXPECT=('foo_js_panel .* QuickJS' 'host started, [0-9]+ methods' 'webui: b
 NAVIDROME_EXPECT=('foo_js_panel .* QuickJS' 'navidrome: library total=[1-9][0-9]*' 'navidrome: summary started=6/6 answered=6/6 aborted=[0-9]+ last=peaks'
                   'navidrome: verdict=ok' 'waveform decoding, 1 at once' 'waveform decoded in [0-9]+ ms')
 WEBUIGF_EXPECT=('foo_js_panel .* QuickJS' 'webui-gf: page v1 step=start fb2k=undefined host=JS Panel version=[0-9.]+ dataDir=%profile%'
-                'webui-gf: keys cmd-as-ctrl=ok caps=rgWrite,playlistEdit'
+                'webui-gf: keys cmd-as-ctrl=ok caps=rgWrite,playlistEdit,libraryChanges'
                 'webui-gf: calls playlists=[1-9][0-9]* state=[a-z]+ albums=[0-9]+ tf=1 menu=[1-9][0-9]* zoom=1 storage=hello entries=1'
-                'webui-gf: waves shared=ok superseded=ok next=true' 'webui-gf: waves decoded=peaks next=peaks' 'webui-gf: edit replace=3 undo=false/true relink=1/1 rows=ok' 'webui-gf: stream tag=gf-test channels=[1-9] rate=[1-9][0-9]+ cap=true written=true even=true reopened=true' 'webui-gf: calls done ok=[0-9]+ failed=0 theme=[0-9.]+' 'updated by the page to 9[.]9[.]9' 'webui-gf: updated page=v2 previous=string'
+                'webui-gf: eq enabled=true inChain=true gain=6 preamp=12 bands=10 event=true power=boolean' 'webui-gf: library rev=number same=true old=true offset=(true|n/a)' 'webui-gf: waves shared=ok superseded=ok next=true' 'webui-gf: waves decoded=peaks next=peaks' 'webui-gf: edit replace=3 undo=false/true relink=1/1 rows=ok' 'webui-gf: stream tag=gf-test channels=[1-9] rate=[1-9][0-9]+ cap=true written=true even=true reopened=true' 'webui-gf: calls done ok=[0-9]+ failed=0 theme=[0-9.]+' 'updated by the page to 9[.]9[.]9' 'webui-gf: updated page=v2 previous=string'
                 'rolled back by the page' 'webui-gf: rolled back page=v1')
 WEBPANEL_EXPECT=('foo_js_panel .* QuickJS' 'smoke: paint' 'webpanel: mode=panel window=panel-[0-9]+ html=platform-mac state=[a-z]+ minimized=false'
                  'reloading the Web UI: a file of jsp-webui-test changed')

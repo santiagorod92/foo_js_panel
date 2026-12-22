@@ -33,8 +33,24 @@ if (!step) {
   await call('storage.write', { path: 'probe/a.txt', content: 'hello' });
   const back = await call('storage.read', { path: 'probe/a.txt' });
   const list = await call('storage.list', { path: 'probe' });
-  await call('eq.get', {}, 'UNSUPPORTED');
+  const eq0 = await call('eq.get');
+  let eqChanged = null;
+  gf.on('eq.changed', (d) => { eqChanged = d && d.state; });
+  const g = Array(10).fill(0); g[5] = 6;
+  const eq1 = await call('eq.set', { enabled: true, graphic: g, preset: '', preamp: 99 });
+  const eq2 = await call('eq.set', { mode: 'parametric' });
+  await new Promise((r) => setTimeout(r, 200));
+  if (eq0) await call('eq.set', { enabled: eq0.enabled, mode: eq0.mode, graphic: eq0.graphic, bands: eq0.bands, preamp: eq0.preamp, autoGain: eq0.autoGain, preset: eq0.preset });
+  const power = await call('system.power');
+  say(`eq enabled=${eq1 && eq1.enabled} inChain=${eq1 && eq1.inChain} gain=${eq1 && eq1.graphic[5]} preamp=${eq1 && eq1.preamp} bands=${eq2 && eq2.bands.length} event=${!!eqChanged} power=${power && typeof power.onBattery}`);
   say(`calls playlists=${lists ? lists.playlists.length : -1} state=${st && st.state} albums=${albums ? albums.albums.length : -1} tf=${rows ? rows.rows.length : 0} menu=${menu ? menu.items.length : 0} zoom=${win && win.zoom} storage=${back && back.content} entries=${list ? list.entries.length : -1}`);
+  const s1 = await call('library.search', { query: 'ALL', detail: 'refs', limit: 1 }, 'LIBRARY_DISABLED');
+  const s2 = s1 && s1.total > 1 ? await call('library.search', { query: 'ALL', detail: 'refs', offset: 1, limit: 1 }) : null;
+  const rev = s1 ? s1.rev : (await call('library.changes', { since: -1 })).rev;
+  const same = await call('library.changes', { since: rev, wide: true });
+  const old = await call('library.changes', { since: 0 });
+  const moved = s2 ? s2.refs[0].path !== s1.refs[0].path || s2.refs[0].subsong !== s1.refs[0].subsong : 'n/a';
+  say(`library rev=${typeof rev} same=${!!same && !same.full && same.added.length + same.modified.length + same.removed.length === 0} old=${!!old && old.full} offset=${moved}`);
   let local = [];
   for (const p of lists ? lists.playlists.filter((p) => p.trackCount > 1) : []) {
     const r = await call('playlist.getTracks', { playlist: p.guid, start: 0, count: 200 });

@@ -1,5 +1,6 @@
 #include "web/host.h"
 #include "core/fs_util.h"
+#include "core/library_changes.h"
 #include "core/panel.h"
 #include "core/settings.h"
 #include "mcp/mcp.h"
@@ -423,17 +424,35 @@ Json gf_album(const Album& a) {
         .set("art", gf_art_url(first));
 }
 
+LibraryChanges& gf_changes() {
+    static LibraryChanges changes((long long)now_ms());
+    return changes;
+}
+
+void gf_changed() {
+    if (subscribed("library.changed")) emit("library.changed", Json::object().set("rev", gf_changes().rev()));
+}
+
+void gf_record(LibraryChanges::Kind kind, metadb_handle_list_cref items) {
+    std::vector<LibraryChanges::Ref> refs;
+    refs.reserve(items.get_count());
+    for (t_size i = 0; i < items.get_count(); i++) refs.emplace_back(items[i]->get_path(), items[i]->get_subsong_index());
+    gf_changes().record(kind, refs);
+    gf_changed();
+}
+
+Json gf_ref(const LibraryChanges::Ref& r) { return Json::object().set("path", r.first).set("subsong", num(r.second)); }
+
 class GfLibraryEvents : public library_callback_v2 {
 public:
-    void on_items_added(metadb_handle_list_cref) override { changed(); }
-    void on_items_removed(metadb_handle_list_cref) override { changed(); }
-    void on_items_modified(metadb_handle_list_cref) override { changed(); }
-    void on_items_modified_v2(metadb_handle_list_cref, metadb_io_callback_v2_data&) override { changed(); }
-    void on_library_initialized() override { changed(); }
-
-private:
-    static void changed() {
-        if (subscribed("library.changed")) emit("library.changed", Json::object());
+    void on_items_added(metadb_handle_list_cref items) override { gf_record(LibraryChanges::Kind::Added, items); }
+    void on_items_removed(metadb_handle_list_cref items) override { gf_record(LibraryChanges::Kind::Removed, items); }
+    void on_items_modified(metadb_handle_list_cref items) override { gf_record(LibraryChanges::Kind::Modified, items); }
+    void on_items_modified_v2(metadb_handle_list_cref items, metadb_io_callback_v2_data&) override { on_items_modified(items); }
+    void on_library_initialized() override {
+        gf_changes().reset();
+        gf_changed();
+        preload_navidrome_library();
     }
 };
 library_callback_factory_t<GfLibraryEvents> g_gfLibraryEvents;
@@ -446,9 +465,7 @@ std::string strip_slash(std::string p) {
 }
 
 JSP_WEB_API(register_gf_library) {
-    on_navidrome_library([](metadb_handle_list_cref) {
-        if (subscribed("library.changed")) emit("library.changed", Json::object());
-    });
+    on_navidrome_library([](metadb_handle_list_cref tracks) { gf_record(LibraryChanges::Kind::Added, tracks); });
     def_async("gf/library.albums", [](const Call& c, Reply reply) {
         require_library();
         const long long limit = std::max(1LL, c.integer("limit", 100000));
@@ -485,12 +502,30 @@ JSP_WEB_API(register_gf_library) {
         const std::string sort = c.str("sort");
         if (!sort.empty())
             if (auto tf = compile_tf(sort); tf.is_valid()) m.sort_by_format(tf, nullptr);
+        const t_size n = m.get_count();
+        const t_size offset = (t_size)std::clamp(c.integer("offset"), 0LL, (long long)n);
         const t_size limit = (t_size)std::clamp(c.integer("limit", 100000), 1LL, 1000000LL);
-        const bool refs = c.str("detail") == "refs";
+        const bool refs = c.str("detail") == "refs", wide = c.flag("wide"), descending = c.flag("descending");
         Json rows = Json::array();
-        for (t_size i = 0; i < m.get_count() && i < limit; i++)
-            rows.push(refs ? Json::object().set("path", m[i]->get_path()).set("subsong", num(m[i]->get_subsong_index())) : gf_track(m[i]));
-        return Json::object().set(refs ? "refs" : "tracks", rows).set("total", num(m.get_count()));
+        for (t_size i = offset; i < n && i - offset < limit; i++) {
+            const metadb_handle_ptr& h = m[descending ? n - 1 - i : i];
+            rows.push(refs ? gf_ref({ h->get_path(), h->get_subsong_index() }) : gf_track(h, wide));
+        }
+        return Json::object().set(refs ? "refs" : "tracks", rows).set("total", num(n)).set("rev", gf_changes().rev());
+    });
+    def("gf/library.changes", [](const Call& c) {
+        const LibraryChanges::Delta d = gf_changes().since(c.integer("since", -1));
+        if (d.full) return Json::object().set("rev", d.rev).set("full", true);
+        const bool wide = c.flag("wide");
+        auto tracks = [wide](const std::vector<LibraryChanges::Ref>& refs) {
+            Json out = Json::array();
+            auto db = metadb::get();
+            for (const auto& r : refs) out.push(gf_track(db->handle_create(r.first.c_str(), r.second), wide));
+            return out;
+        };
+        Json removed = Json::array();
+        for (const auto& r : d.removed) removed.push(gf_ref(r));
+        return Json::object().set("rev", d.rev).set("full", false).set("added", tracks(d.added)).set("modified", tracks(d.modified)).set("removed", removed);
     });
     def("gf/library.folders", [](const Call&) {
         auto lm = library_manager::get();

@@ -3,6 +3,7 @@
 #include "core/fs_util.h"
 #include "core/log.h"
 #include "core/packages.h"
+#include "core/panel.h"
 #include "core/prefs_model.h"
 #include "core/settings.h"
 #include "gfx/canvas.h"
@@ -21,6 +22,7 @@ namespace jsp::web {
 
 void playback_tick();
 void audio_stop();
+void power_stop();
 
 namespace {
 
@@ -783,10 +785,10 @@ Json gf_info(const std::string& window) {
         .set("dataDir", "%profile%")
         .set("window", window)
         .set("platform", platform_name())
-        .set("capabilities", Json::array().push("rgWrite").push("playlistEdit"));
+        .set("capabilities", Json::array().push("rgWrite").push("playlistEdit").push("libraryChanges"));
 }
 
-Json gf_track(const metadb_handle_ptr& h) {
+Json gf_track(const metadb_handle_ptr& h, bool wide) {
     Json t = Json::object();
     if (!h.is_valid()) return t;
     t.set("path", h->get_path()).set("subsong", num(h->get_subsong_index()));
@@ -807,7 +809,14 @@ Json gf_track(const metadb_handle_ptr& h) {
             .set("bitrate", infoInt("bitrate"))
             .set("sampleRate", infoInt("samplerate"))
             .set("channels", infoInt("channels"))
+            .set("isrc", meta_first(info, "isrc"))
             .set("rating", meta_first(info, "rating"));
+        if (wide) {
+            Json artists = Json::array(), albumArtists = Json::array();
+            for (const std::string& a : meta_all(info, "artist")) artists.push(a);
+            for (const std::string& a : meta_all(info, "album artist")) albumArtists.push(a);
+            t.set("artists", artists).set("albumArtists", albumArtists);
+        }
     } else {
         std::string title = file_name(native_path(h->get_path()));
         if (title.rfind('.') != std::string::npos && title.rfind('.') > 0) title.resize(title.rfind('.'));
@@ -849,6 +858,7 @@ void start() {
     g_hostStarted = now_ms();
     g_tick = fb2k::registerTimer(0.1, [] { playback_tick(); });
     g_watch = fb2k::registerTimer(1.0, [] { watch_template(); });
+    preload_navidrome_library();
     log::info("web", "host started, " + std::to_string(method_names().size()) + " methods, template " +
                          (template_root().empty() ? std::string("none") : template_root()));
 }
@@ -859,6 +869,7 @@ void stop() {
     g_tick.release();
     g_watch.release();
     audio_stop();
+    power_stop();
 }
 
 namespace {

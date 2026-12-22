@@ -1391,6 +1391,8 @@ bool in_navidrome_library(const metadb_handle_ptr& h) { return h.is_valid() && n
 
 void on_navidrome_library(std::function<void(metadb_handle_list_cref)> fn) { navidrome_library().listeners.push_back(std::move(fn)); }
 
+void preload_navidrome_library() { load_navidrome_library(); }
+
 Tracks Panel::library_items() {
     pfc::list_t<metadb_handle_ptr> all;
     library_manager::get()->get_all_items(all);

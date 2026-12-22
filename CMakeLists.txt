@@ -168,7 +168,7 @@ else()
   target_compile_options(foo_js_panel PRIVATE -fobjc-arc)
   target_link_libraries(foo_js_panel PRIVATE fb2ksdk pfc qjs miniz
     "-framework Cocoa" "-framework CoreGraphics" "-framework CoreText" "-framework ImageIO"
-    "-framework QuartzCore" "-framework CoreFoundation" "-framework Security" "-framework WebKit" "-framework UniformTypeIdentifiers")
+    "-framework QuartzCore" "-framework CoreFoundation" "-framework Security" "-framework WebKit" "-framework UniformTypeIdentifiers" "-framework IOKit")
 endif()
 add_custom_target(jsp_version
   COMMAND bash "${CMAKE_SOURCE_DIR}/scripts/version.sh" --header "${JSP_GENERATED_DIR}/version_generated.h"
