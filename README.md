@@ -13,6 +13,8 @@ component. Nothing else needs installing.
 > Panel API work, and the Eole theme runs as a Panels UI skin ([how](#running-the-eole-theme)).
 > See [Roadmap](#roadmap) for what's left.
 
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/santirod)
+
 ## Start here
 
 New to foobar2000 scripting? The pieces, in plain words:
@@ -685,6 +687,14 @@ make mac-wsh / make win11-arm-wsh ARCH=arm64ec     # a WSH Panel Mod style scrip
   [Gatefold](https://github.com/DEVIROYrus/gatefold-foobar2000), the theme the Web UI was built to run
   on macOS; its `window.gf` API is followed from the theme's own code. Gatefold isn't redistributed
   here: you install your own copy from its releases.
+
+## Support
+
+JS Panel is free and open source, and I build it in my spare time. If it's useful to you,
+you can buy me a coffee on [Ko-fi](https://ko-fi.com/santirod): it helps me keep testing on every
+platform, follow foobar2000 SDK updates and add what the community asks for.
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/santirod)
 
 ## License
 
