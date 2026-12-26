@@ -238,6 +238,14 @@ mac-vm-editor: mac-build
 	$(MAKE) -C $(PUI_ROOT) mac-build
 	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm editor
 
+mac-vm-editor-error: mac-build
+	$(MAKE) -C $(PUI_ROOT) mac-build
+	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm editor-error
+
+mac-vm-httpcache: mac-build
+	$(MAKE) -C $(PUI_ROOT) mac-build
+	MAC_VM=$(MAC_VM) ./scripts/ui-test.sh mac-vm httpcache
+
 mac-vm-%:
 	COMPONENT=foo_js_panel $(MAC_VM) $* $(ARGS)
 

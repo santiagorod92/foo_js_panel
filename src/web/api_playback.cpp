@@ -290,7 +290,7 @@ Json gf_state() {
                  .set("state", state_name())
                  .set("position", pc->playback_get_position())
                  .set("duration", length())
-                 .set("rate", 1)
+                 .set("rate", pc->is_playing() && !pc->is_paused() ? playback_rate() : 1.0)
                  .set("volumeDb", (double)(pc->is_muted() ? -100.0f : pc->get_volume()))
                  .set("stopAfterCurrent", pc->get_stop_after_current())
                  .set("track", now ? gf_track(h) : Json());
@@ -373,7 +373,7 @@ int g_gfTick = 0, g_gfStopAfter = -1;
 
 void gf_playback_tick() {
     auto pc = playback_control::get();
-    if (++g_gfTick % 2 == 0 && pc->is_playing() && !pc->is_paused()) gf_emit("playback.position", Json::object().set("position", pc->playback_get_position()).set("rate", 1));
+    if (++g_gfTick % 2 == 0 && pc->is_playing() && !pc->is_paused()) gf_emit("playback.position", Json::object().set("position", pc->playback_get_position()).set("rate", playback_rate()));
     const int sac = pc->get_stop_after_current() ? 1 : 0;
     if (g_gfStopAfter >= 0 && sac != g_gfStopAfter) gf_emit("playback.stopAfterCurrent", Json::object().set("enabled", sac == 1));
     g_gfStopAfter = sac;

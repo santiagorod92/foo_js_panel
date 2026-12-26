@@ -280,7 +280,11 @@ JSP_WEB_API(register_gf_window) {
         return Json::object().set("customFrame", w->frameless);
     });
     def("gf/window.setMaximizeButton", [](const Call&) { return Json(); });
-    def("gf/window.setBackdrop", [](const Call&) { return Json::object().set("applied", false); });
+    def("gf/window.setBackdrop", [](const Call& c) {
+        const std::string kind = c.str("kind", "none");
+        if (kind != "none" && kind != "mica" && kind != "mica-alt" && kind != "acrylic") fail("INVALID_PARAMS", "unknown backdrop " + kind);
+        return Json::object().set("applied", gf_target(c)->set_backdrop(kind, c.flag("dark", true)));
+    });
     def("gf/window.setBackground", [](const Call& c) {
         gf_target(c)->set_background(c.str("color"));
         return Json();

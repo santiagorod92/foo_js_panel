@@ -288,9 +288,15 @@ PCM, the live audio for its spectrum, VU meters and *Live spectrum* seek bar, po
 are there. With Gatefold 2.x the window has no system title bar: Gatefold's own bar moves the window
 and a double click on it maximizes it. On Windows its own minimize, maximize and close buttons work
 the window; on macOS (where a double click zooms, as *System Settings* says) they're hidden and
-macOS's traffic lights sit at its left, centred on its buttons. What only Gatefold's or foo_ui_webview2's Windows components do answers `UNSUPPORTED` /
-`NOT_SUPPORTED`, and the themes hide it: playback speed, the taskbar and tray,
-Mica, updating the component itself, importing Gatefold 1.x's data. Gatefold 2.x's own *Update* still
+macOS's traffic lights sit at its left, centred on its buttons. Gatefold's playback speed works
+(0.5× to 2×, keeping the pitch or not): JS Panel adds its own *JS Panel playback speed* to foobar2000's
+DSP chain the first time you change it. Its tray icon and menu work too, and so does hiding the window
+there when it's minimized or closed (on macOS the icon sits in the menu bar), along with its progress on
+the taskbar button (the Dock icon on macOS), Gatefold's buttons in the taskbar
+thumbnail (Windows), the Mica and acrylic backdrops (Windows 11; a translucent window on macOS),
+foobar2000's own keyboard shortcuts while the page has the focus, and its *Exit* and *Restart*. What
+only Gatefold's or foo_ui_webview2's Windows components do answers `UNSUPPORTED` / `NOT_SUPPORTED`,
+and the themes hide it: updating the component itself, importing Gatefold 1.x's data. Gatefold 2.x's own *Update* still
 works: it downloads the new release, checks it, and JS Panel puts it in place of the template
 (the previous version is kept for its *Roll back*). Gatefold 2.6's playlist editing works too: replacing a
 playlist in one step, undoing a removal, and putting tracks whose files moved back in their playlists. When the library changes (new or removed files, edited tags, play counts, the Navidrome library arriving), Gatefold 2.x gets only the tracks that changed instead of reading the whole library again. Gatefold's equalizer works too, graphic (10 bands) and parametric (bells, shelves, low and high cuts, auto gain): JS Panel adds its own *JS Panel equalizer* to foobar2000's DSP chain the first time you switch it on, and while it's off it leaves the sound untouched. On a laptop Gatefold also learns when you're on battery or in Low Power Mode / battery saver, and slows its animations down as it does on Windows. A theme can check `fb2k.platform` /
@@ -662,6 +668,8 @@ make win11-arm-dragdrop-windowless ARCH=arm64ec  # the same drag onto a windowle
 make mac-dragdrop  # the same in this Mac's foobar2000 (moves the pointer; needs Accessibility)
 make mac-reload / make win11-arm-reload ARCH=arm64ec   # a script edited on disk reloads by itself
 make win11-arm-editor ARCH=arm64ec   # clicking a broken script's error opens the editor on its line, with a screenshot
+make mac-vm-editor-error  # the same in the macOS VM
+make mac-vm-httpcache  # a repeated fetch is answered from JS Panel's HTTP cache, in the macOS VM
 make mac-vm-windowless / make win11-arm-windowless ARCH=arm64ec   # a windowless JS Panel drawn by Panels UI, clicked and typed into
 make mac-jsp3 / make win11-arm-jsp3 ARCH=arm64ec   # a JScript Panel 3 style script, with a screenshot in the VM
 make mac-wsh / make win11-arm-wsh ARCH=arm64ec     # a WSH Panel Mod style script, with a screenshot in the VM

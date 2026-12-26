@@ -165,6 +165,7 @@ public:
     WINDOWPLACEMENT savedPlacement{ sizeof(WINDOWPLACEMENT) };
     int minW = 0, minH = 0;
     COLORREF background = RGB(18, 18, 18);
+    bool backdrop = false;
 
     WinWebWindow(std::string wid, HWND h, std::wstring url) : hwnd(h), startUrl(std::move(url)) {
         id = std::move(wid);
@@ -207,7 +208,7 @@ public:
         ComPtr<ICoreWebView2Settings9> s9;
         if (SUCCEEDED(s.As(&s9)) && SUCCEEDED(s9->put_IsNonClientRegionSupportEnabled(TRUE))) nonClient = true;
         ComPtr<ICoreWebView2Controller2> c2;
-        if (SUCCEEDED(controller.As(&c2))) c2->put_DefaultBackgroundColor({ 255, GetRValue(background), GetGValue(background), GetBValue(background) });
+        if (SUCCEEDED(controller.As(&c2))) c2->put_DefaultBackgroundColor(web_background());
         const std::string js = "if (window === window.top) " +
                                bridge_script(platform_name(), bridge_transport(), template_wants_gf() ? gf_info(id) : Json());
         view->AddScriptToExecuteOnDocumentCreated(widen(js).c_str(), nullptr);
@@ -432,7 +433,10 @@ public:
         SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
-    void minimize() override { ShowWindow(hwnd, SW_MINIMIZE); }
+    void minimize() override {
+        if (main && tray_state().hideOnMinimize) hide_main_window();
+        else ShowWindow(hwnd, SW_MINIMIZE);
+    }
     void maximize() override {
         if (pageFullscreen) set_fullscreen(false);
         ShowWindow(hwnd, SW_MAXIMIZE);
@@ -443,6 +447,7 @@ public:
     }
     void close() override { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
     void focus() override {
+        if (!IsWindowVisible(hwnd)) ShowWindow(hwnd, SW_SHOW);
         if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
         SetForegroundWindow(hwnd);
     }
@@ -521,8 +526,27 @@ public:
         if (color.size() != 7 || color[0] != '#' || std::sscanf(color.c_str() + 1, "%06x", &rgb) != 1) return;
         background = RGB((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
         ComPtr<ICoreWebView2Controller2> c2;
-        if (controller && SUCCEEDED(controller.As(&c2))) c2->put_DefaultBackgroundColor({ 255, GetRValue(background), GetGValue(background), GetBValue(background) });
+        if (controller && SUCCEEDED(controller.As(&c2))) c2->put_DefaultBackgroundColor(web_background());
         InvalidateRect(hwnd, nullptr, TRUE);
+    }
+
+    COREWEBVIEW2_COLOR web_background() const {
+        return { (BYTE)(backdrop ? 0 : 255), GetRValue(background), GetGValue(background), GetBValue(background) };
+    }
+
+    bool set_backdrop(const std::string& kind, bool dark) override {
+        const int type = kind == "mica" ? 2 : kind == "acrylic" ? 3 : kind == "mica-alt" ? 4 : 1;
+        BOOL d = dark ? TRUE : FALSE;
+        DwmSetWindowAttribute(hwnd, 20, &d, sizeof d);
+        const bool ok = SUCCEEDED(DwmSetWindowAttribute(hwnd, 38, &type, sizeof type));
+        backdrop = ok && type != 1;
+        MARGINS m = backdrop ? MARGINS{ -1, -1, -1, -1 } : MARGINS{ 0, 0, 0, 0 };
+        DwmExtendFrameIntoClientArea(hwnd, &m);
+        ComPtr<ICoreWebView2Controller2> c2;
+        if (controller && SUCCEEDED(controller.As(&c2))) c2->put_DefaultBackgroundColor(web_background());
+        InvalidateRect(hwnd, nullptr, TRUE);
+        if (type != 1 && !ok) jsp::log::info("web", "[" + id + "] the " + kind + " backdrop needs Windows 11");
+        return backdrop == (type != 1);
     }
 
     Json drop() override {
@@ -569,6 +593,7 @@ public:
     void set_fullscreen(bool) override {}
     void set_always_on_top(bool) override {}
     bool supports_css_drag() override { return false; }
+    bool set_backdrop(const std::string&, bool) override { return false; }
 };
 
 WinWebWindow* from(HWND h) { return reinterpret_cast<WinWebWindow*>(GetWindowLongPtrW(h, GWLP_USERDATA)); }
@@ -596,13 +621,123 @@ int frame_y(HWND h) {
     return GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 }
 
+constexpr UINT kTrayMessage = WM_APP + 0x42;
+constexpr UINT kThumbButtons = 7;
+UINT g_taskbarCreated = 0, g_buttonCreated = 0;
+HWND g_trayOwner = nullptr;
+HICON g_trayIcon = nullptr;
+std::string g_trayIconKey;
+ComPtr<ITaskbarList3> g_taskbar;
+bool g_thumbAdded = false;
+std::vector<TaskbarButton> g_thumbWanted;
+std::string g_thumbIds[kThumbButtons];
+HICON g_thumbIcons[kThumbButtons] = {};
+
+HWND main_hwnd() {
+    auto* m = static_cast<WinWebWindow*>(find_window("main"));
+    return m ? m->hwnd : nullptr;
+}
+
+HICON icon_from(const std::string& ico, int size) {
+    std::size_t off = 0, len = 0;
+    if (!ico_pick(ico, size, off, len)) return nullptr;
+    return CreateIconFromResourceEx(reinterpret_cast<PBYTE>(const_cast<char*>(ico.data() + off)), (DWORD)len, TRUE, 0x00030000, size, size, LR_DEFAULTCOLOR);
+}
+
+ITaskbarList3* taskbar() {
+    if (!g_taskbar && SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_taskbar))) && FAILED(g_taskbar->HrInit())) g_taskbar.Reset();
+    return g_taskbar.Get();
+}
+
+bool apply_thumb_buttons() {
+    HWND h = main_hwnd();
+    ITaskbarList3* tb = h ? taskbar() : nullptr;
+    if (!tb || (g_thumbWanted.empty() && !g_thumbAdded)) return false;
+    const int size = GetSystemMetrics(SM_CXSMICON);
+    THUMBBUTTON b[kThumbButtons] = {};
+    HICON icons[kThumbButtons] = {};
+    for (UINT i = 0; i < kThumbButtons; i++) {
+        b[i].iId = i;
+        b[i].dwMask = THB_FLAGS;
+        b[i].dwFlags = THBF_HIDDEN;
+        g_thumbIds[i].clear();
+        if (i >= g_thumbWanted.size()) continue;
+        const TaskbarButton& w = g_thumbWanted[i];
+        g_thumbIds[i] = w.id;
+        icons[i] = icon_from(w.icon, size);
+        b[i].dwMask = THB_FLAGS | THB_TOOLTIP | (icons[i] ? THB_ICON : (THUMBBUTTONMASK)0);
+        b[i].hIcon = icons[i];
+        wcsncpy_s(b[i].szTip, widen(w.tooltip).c_str(), _TRUNCATE);
+        b[i].dwFlags = (w.enabled ? THBF_ENABLED : THBF_DISABLED) | (w.visible ? (THUMBBUTTONFLAGS)0 : THBF_HIDDEN);
+    }
+    const HRESULT hr = g_thumbAdded ? tb->ThumbBarUpdateButtons(h, kThumbButtons, b) : tb->ThumbBarAddButtons(h, kThumbButtons, b);
+    if (SUCCEEDED(hr)) g_thumbAdded = true;
+    for (UINT i = 0; i < kThumbButtons; i++) {
+        if (g_thumbIcons[i]) DestroyIcon(g_thumbIcons[i]);
+        g_thumbIcons[i] = icons[i];
+    }
+    return SUCCEEDED(hr);
+}
+
+void tray_menu(HWND h) {
+    const std::vector<TrayItem> items = tray_state().items;
+    if (items.empty()) return;
+    HMENU m = CreatePopupMenu();
+    for (std::size_t i = 0; i < items.size(); i++) {
+        const TrayItem& it = items[i];
+        if (it.separator) AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        else AppendMenuW(m, MF_STRING | (it.title || !it.enabled ? MF_GRAYED : 0) | (it.checked ? MF_CHECKED : 0), i + 1, widen(it.label).c_str());
+    }
+    POINT p;
+    GetCursorPos(&p);
+    SetForegroundWindow(h);
+    const int cmd = (int)TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, p.x, p.y, 0, h, nullptr);
+    PostMessageW(h, WM_NULL, 0, 0);
+    DestroyMenu(m);
+    if (cmd > 0 && (std::size_t)cmd <= items.size()) tray_chosen(items[(std::size_t)cmd - 1].id);
+}
+
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     WinWebWindow* w = from(hwnd);
     if (w && w->main && g_hook) {
         LRESULT ret = 0;
         if (g_hook(hwnd, msg, wp, lp, &ret)) return ret;
     }
+    if (w && w->main) {
+        if (msg == kTrayMessage) {
+            switch (LOWORD(lp)) {
+            case WM_LBUTTONUP: tray_clicked(false); break;
+            case WM_LBUTTONDBLCLK: tray_clicked(true); break;
+            case WM_RBUTTONUP:
+            case WM_CONTEXTMENU: tray_menu(hwnd); break;
+            }
+            return 0;
+        }
+        if (g_taskbarCreated && msg == g_taskbarCreated) {
+            g_trayOwner = nullptr;
+            g_thumbAdded = false;
+            tray_update();
+            apply_thumb_buttons();
+            return 0;
+        }
+        if (g_buttonCreated && msg == g_buttonCreated) {
+            g_thumbAdded = false;
+            apply_thumb_buttons();
+        }
+    }
     switch (msg) {
+    case WM_COMMAND:
+        if (w && w->main && HIWORD(wp) == THBN_CLICKED && LOWORD(wp) < kThumbButtons && !g_thumbIds[LOWORD(wp)].empty()) {
+            taskbar_clicked(g_thumbIds[LOWORD(wp)]);
+            return 0;
+        }
+        break;
+    case WM_SYSCOMMAND:
+        if (w && w->main && (wp & 0xFFF0) == SC_MINIMIZE && tray_state().hideOnMinimize) {
+            hide_main_window();
+            return 0;
+        }
+        break;
     case WM_NCCALCSIZE:
         if (w && wp && w->frameless && !w->pageFullscreen) {
             auto* p = reinterpret_cast<NCCALCSIZE_PARAMS*>(lp);
@@ -669,7 +804,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ERASEBKGND: {
         RECT r;
         GetClientRect(hwnd, &r);
-        HBRUSH b = CreateSolidBrush(w ? w->background : RGB(18, 18, 18));
+        HBRUSH b = CreateSolidBrush(w && w->backdrop ? RGB(0, 0, 0) : w ? w->background : RGB(18, 18, 18));
         FillRect(reinterpret_cast<HDC>(wp), &r, b);
         DeleteObject(b);
         return 1;
@@ -690,13 +825,15 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_CLOSE:
         if (w && w->main) {
-            standard_commands::main_exit();
+            if (tray_state().hideOnClose) hide_main_window();
+            else standard_commands::main_exit();
             return 0;
         }
         DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
         if (w && w->main) {
+            g_thumbAdded = false;
             WINDOWPLACEMENT wpl{ sizeof wpl };
             if (GetWindowPlacement(hwnd, &wpl)) g_placement = wpl;
         }
@@ -734,6 +871,8 @@ HWND make_hwnd(const std::wstring& title, DWORD style, DWORD exStyle, int x, int
 }
 
 HWND create_main_window() {
+    if (!g_taskbarCreated) g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    if (!g_buttonCreated) g_buttonCreated = RegisterWindowMessageW(L"TaskbarButtonCreated");
     start();
     const double k = GetDpiForSystem() / 96.0;
     HWND hwnd = make_hwnd(L"foobar2000", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0, CW_USEDEFAULT, CW_USEDEFAULT, (int)(1280 * k), (int)(800 * k), nullptr);
@@ -797,6 +936,71 @@ std::wstring quote_arg(const std::string& a) {
 namespace jsp::web {
 
 std::string platform_name() { return "windows"; }
+
+void tray_update() {
+    const TrayState& t = tray_state();
+    HWND h = t.shown ? main_hwnd() : g_trayOwner;
+    if (!h) return;
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof nid;
+    nid.hWnd = h;
+    nid.uID = 1;
+    if (!t.shown) {
+        if (g_trayOwner) Shell_NotifyIconW(NIM_DELETE, &nid);
+        g_trayOwner = nullptr;
+        if (g_trayIcon) DestroyIcon(g_trayIcon);
+        g_trayIcon = nullptr;
+        g_trayIconKey.clear();
+        return;
+    }
+    const std::string key = t.player ? std::string("player") : "ico:" + t.icon;
+    if (!g_trayIcon || key != g_trayIconKey) {
+        const int size = GetSystemMetrics(SM_CXSMICON);
+        HICON icon = t.player ? (HICON)ui_control::get()->load_main_icon(size, size) : icon_from(t.icon, size);
+        if (!icon) icon = (HICON)ui_control::get()->load_main_icon(size, size);
+        if (g_trayIcon) DestroyIcon(g_trayIcon);
+        g_trayIcon = icon;
+        g_trayIconKey = key;
+    }
+    nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    nid.uCallbackMessage = kTrayMessage;
+    nid.hIcon = g_trayIcon;
+    wcsncpy_s(nid.szTip, widen(t.tooltip.empty() ? std::string("foobar2000") : t.tooltip).c_str(), _TRUNCATE);
+    if (g_trayOwner == h) {
+        Shell_NotifyIconW(NIM_MODIFY, &nid);
+        return;
+    }
+    if (Shell_NotifyIconW(NIM_ADD, &nid)) g_trayOwner = h;
+    else jsp::log::warn("web", "the notification area icon could not be added");
+}
+
+void show_main_window() {
+    HWND h = main_hwnd();
+    if (!h) return;
+    if (!IsWindowVisible(h)) ShowWindow(h, SW_SHOW);
+    if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
+    SetForegroundWindow(h);
+}
+
+void hide_main_window() {
+    if (HWND h = main_hwnd()) ShowWindow(h, SW_HIDE);
+}
+
+bool taskbar_buttons(const std::vector<TaskbarButton>& buttons) {
+    g_thumbWanted = buttons;
+    apply_thumb_buttons();
+    return true;
+}
+
+bool taskbar_progress(const std::string& state, double value) {
+    HWND h = main_hwnd();
+    ITaskbarList3* tb = h ? taskbar() : nullptr;
+    if (!tb) return true;
+    const TBPFLAG flag = state == "normal" ? TBPF_NORMAL : state == "paused" ? TBPF_PAUSED : state == "error" ? TBPF_ERROR : state == "indeterminate" ? TBPF_INDETERMINATE : TBPF_NOPROGRESS;
+    tb->SetProgressState(h, flag);
+    if (flag == TBPF_NORMAL || flag == TBPF_PAUSED || flag == TBPF_ERROR) tb->SetProgressValue(h, (ULONGLONG)(value * 1000), 1000);
+    return true;
+}
 
 PowerState power_state() {
     PowerState p;
@@ -979,9 +1183,7 @@ public:
         m_window = nullptr;
     }
     void activate() override {
-        if (!m_window) return;
-        if (IsIconic(m_window)) ShowWindow(m_window, SW_RESTORE);
-        SetForegroundWindow(m_window);
+        if (m_window) show_main_window();
     }
     void hide() override {
         if (m_window) ShowWindow(m_window, SW_MINIMIZE);

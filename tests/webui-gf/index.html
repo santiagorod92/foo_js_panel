@@ -14,6 +14,24 @@ async function call(m, p, expect) {
   try { const r = await gf.call(m, p || {}); good++; return r; }
   catch (e) { if (expect && e.code === expect) { good++; return null; } bad++; say(`${m} failed ${e.code} ${e.message}`); return null; }
 }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function makeIco() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e0563b';
+  g.beginPath(); g.arc(16, 16, 14, 0, 7); g.fill();
+  const png = new Uint8Array(await (await new Promise((r) => c.toBlob(r, 'image/png'))).arrayBuffer());
+  const ico = new Uint8Array(22 + png.length);
+  const v = new DataView(ico.buffer);
+  v.setUint16(2, 1, true); v.setUint16(4, 1, true);
+  ico[6] = 32; ico[7] = 32; v.setUint16(10, 1, true); v.setUint16(12, 32, true);
+  v.setUint32(14, png.length, true); v.setUint32(18, 22, true);
+  ico.set(png, 22);
+  let bin = '';
+  for (const b of ico) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
 const step = localStorage.getItem('gfTestStep') || '';
 say(`page ${PAGE} step=${step || 'start'} fb2k=${typeof window.fb2k} host=${gf.info.host} version=${gf.info.version} dataDir=${gf.info.dataDir}`);
 if (!step) {
@@ -83,6 +101,14 @@ if (!step) {
     await call('playlist.remove', { playlist: tmp.guid });
     const same = after && after.tracks.length === 3 && after.tracks[0].path === b.path && after.tracks[2].path === a.path;
     say(`edit replace=${rep && rep.added} undo=${stale && stale.done}/${undo && undo.done} relink=${rl && rl.replaced}/${kept && kept.skipped} rows=${same ? 'ok' : 'wrong'}`);
+    const before = await call('tags.replayGain', { tracks: [a] });
+    const had = before && before.items[0];
+    const w1 = await call('tags.write', { items: [{ track: a, set: {}, replayGain: { trackGain: -6.5, trackPeak: 0.5 } }] });
+    const mid = await call('tags.replayGain', { tracks: [a] });
+    const w2 = await call('tags.write', { items: [{ track: a, set: {}, clearReplayGain: true }] });
+    const rgAfter = await call('tags.replayGain', { tracks: [a] });
+    if (had && Object.keys(had).length) await call('tags.write', { items: [{ track: a, set: {}, replayGain: had }] });
+    say(`replaygain write=${w1 && w1.status} gain=${mid && mid.items[0].trackGain} peak=${mid && mid.items[0].trackPeak} clear=${w2 && w2.status} cleared=${!!rgAfter && rgAfter.items[0].trackGain === undefined}`);
   }
   if (local.length > 0) {
     const outputs = await call('player.outputs');
@@ -106,12 +132,41 @@ if (!step) {
     while (performance.now() - t1 < 8000 && got === first) await new Promise((r) => setTimeout(r, 100));
     const reopened = got !== first && got.epoch > first.epoch;
     await call('audio.closeStream');
+    const sp0 = await call('speed.get');
+    let spEvent = null;
+    gf.on('speed.changed', (d) => { spEvent = d && d.state; });
+    const sp1 = await call('speed.set', { rate: 1.5, keepPitch: true });
+    await sleep(800);
+    const q1 = await call('playback.getState');
+    const sp2 = await call('speed.set', { rate: 0.8, keepPitch: false });
+    await sleep(800);
+    if (sp0) await call('speed.set', { rate: sp0.rate, keepPitch: sp0.keepPitch });
+    say(`speed set=${sp1 && sp1.rate}/${sp1 && sp1.keepPitch} varispeed=${sp2 && sp2.rate}/${sp2 && sp2.keepPitch} inChain=${sp1 && sp1.inChain} event=${!!spEvent} rate=${q1 && q1.rate}`);
     await call('playback.stop');
     if (order) await call('playback.setOrder', { order: order.active });
     if (silent) await call('player.setOutput', { output: outputs.output, device: outputs.device });
     await call('playlist.remove', { playlist: tmp.guid });
     say(`stream tag=${got && got.tag} channels=${got && got.channels} rate=${got && got.sampleRate} cap=${u && u[6] >= 4096} written=${u && u[8] > 4096} even=${u && u[7] % 2 === 0} reopened=${reopened}`);
   }
+  const ico = await makeIco();
+  const mac = gf.info.platform === 'macos';
+  const tray = await call('tray.show', { icon: ico, tooltip: 'gf test' });
+  const menuSet = await call('tray.setMenu', { items: [{ type: 'title', label: 'Now playing' }, { type: 'separator' }, { id: 'pp', label: 'Play / pause', action: 'play-pause' }, { id: 'like', label: 'Like', checked: true }, { id: '_sys_show', label: 'Show', action: 'show' }] });
+  await call('tray.updateItem', { id: 'like', checked: false });
+  await call('tray.setTooltip', { tooltip: 'gf test 2' });
+  const hide = await call('tray.setHide', { minimize: true, close: false });
+  const buttons = await call('taskbar.setButtons', { buttons: [{ id: 'prev', icon: ico, tooltip: 'Previous' }, { id: 'pp', icon: ico, tooltip: 'Play' }] }, mac ? 'UNSUPPORTED' : undefined);
+  if (buttons) await call('taskbar.updateButton', { id: 'pp', tooltip: 'Pause', enabled: false });
+  await call('taskbar.setProgress', { state: 'normal', value: 0.4 });
+  const backdrop = await call('window.setBackdrop', { kind: 'mica', dark: true });
+  await sleep(gf.info.platform ? 1500 : 0);
+  const plain = await call('window.setBackdrop', { kind: 'none' });
+  const shortcut = await call('input.playerShortcut', { key: 0x87, ctrl: true, alt: true, shift: true });
+  const imported = await call('host.importOld', { skipStores: [] });
+  await call('taskbar.setProgress', { state: 'none' });
+  await call('tray.setHide', { minimize: false, close: false });
+  await call('tray.hide');
+  say(`shell tray=${tray && tray.shown} items=${menuSet && menuSet.count} hide=${hide && hide.minimize} buttons=${buttons ? buttons.count : 'unsupported'} backdrop=${backdrop && typeof backdrop.applied}/${plain && plain.applied} shortcut=${shortcut && shortcut.handled} import=${imported && imported.found}`);
   const ti = await call('theme.info');
   say(`calls done ok=${good} failed=${bad} theme=${ti && ti.version}`);
   const self = await (await fetch('index.html')).text();

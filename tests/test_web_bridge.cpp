@@ -245,6 +245,8 @@ TEST("web bridge: the injected script names the platform and defines fb2k, its t
     CHECK(gf.find("'__window.drag'") != std::string::npos);
     CHECK(js.find("'__window.drag'") == std::string::npos);
     CHECK(js.find("if (e.metaKey && !e.ctrlKey) Object.defineProperty(e, 'ctrlKey'") != std::string::npos);
+    CHECK(js.find("options.box !== 'device-pixel-content-box'") != std::string::npos);
+    CHECK(gf.find("box: 'content-box'") != std::string::npos);
 }
 
 TEST("web bridge: WebView2 gets the shared buffer events through its own chrome.webview, CSS drag and a late root") {
@@ -313,4 +315,37 @@ TEST("web bridge: the origin move reads every saved value once and restores only
     CHECK(js.rfind("if (window === window.top && location.origin === \"https://foo-ui-webview2.local\")", 0) == 0);
     CHECK(js.find("if (localStorage.getItem(k) === null) localStorage.setItem(k, d[k])") != std::string::npos);
     CHECK(js.find("\"q\\\"x\":") != std::string::npos);
+}
+
+TEST("web bridge: player shortcuts are coded as foobar2000's key code with HOTKEYF modifiers") {
+    CHECK_EQ(shortcut_code(0x50, true, false, false, false), 0x250u);
+    CHECK_EQ(shortcut_code(0x20, false, false, false, false), 0x20u);
+    CHECK_EQ(shortcut_code(0x1B5, false, true, true, true), 0xDB5u);
+}
+
+TEST("web bridge: an .ico's entry is the smallest one at least the asked size, else the largest") {
+    std::string ico("\0\0\1\0\3\0", 6);
+    auto entry = [&](int w, unsigned len, unsigned off) {
+        std::string e(16, '\0');
+        e[0] = (char)w;
+        e[1] = (char)w;
+        e[8] = (char)(len & 255);
+        e[9] = (char)(len >> 8);
+        e[12] = (char)(off & 255);
+        e[13] = (char)(off >> 8);
+        ico += e;
+    };
+    entry(16, 10, 54);
+    entry(32, 10, 64);
+    entry(0, 10, 74);
+    ico += std::string(30, 'x');
+    std::size_t off = 0, len = 0;
+    CHECK(ico_pick(ico, 20, off, len));
+    CHECK_EQ(off, (std::size_t)64);
+    CHECK(ico_pick(ico, 16, off, len));
+    CHECK_EQ(off, (std::size_t)54);
+    CHECK(ico_pick(ico, 300, off, len));
+    CHECK_EQ(off, (std::size_t)74);
+    CHECK(!ico_pick(std::string_view(ico).substr(0, 60), 16, off, len));
+    CHECK(!ico_pick("nope", 16, off, len));
 }

@@ -56,6 +56,16 @@ std::vector<std::unique_ptr<MacWebWindow>>& live() {
 @interface JspWebNSWindow : NSWindow
 @end
 
+@interface JspTrayTarget : NSObject
+@property (nonatomic, copy) NSArray<NSString*>* ids;
+- (void)chosen:(NSMenuItem*)item;
+@end
+
+@interface JspDockProgress : NSView
+@property (nonatomic, copy) NSString* state;
+@property (nonatomic, assign) double value;
+@end
+
 @interface JspWebController : NSObject <WKScriptMessageHandlerWithReply, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate>
 @end
 
@@ -311,7 +321,10 @@ public:
         }
     }
 
-    void minimize() override { [window miniaturize:nil]; }
+    void minimize() override {
+        if (main && tray_state().hideOnMinimize) [window orderOut:nil];
+        else [window miniaturize:nil];
+    }
 
     void maximize() override {
         if (fullscreen(window)) [window toggleFullScreen:nil];
@@ -333,6 +346,26 @@ public:
         [NSApp activateIgnoringOtherApps:YES];
         if (window.isMiniaturized) [window deminiaturize:nil];
         [window makeKeyAndOrderFront:nil];
+    }
+
+    NSVisualEffectView* effect = nil;
+
+    bool set_backdrop(const std::string& kind, bool dark) override {
+        if (kind == "none") {
+            [effect removeFromSuperview];
+            effect = nil;
+            return true;
+        }
+        if (!effect) {
+            effect = [[NSVisualEffectView alloc] initWithFrame:window.contentView.bounds];
+            effect.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            effect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+            effect.state = NSVisualEffectStateActive;
+            [window.contentView addSubview:effect positioned:NSWindowBelow relativeTo:view];
+        }
+        effect.material = kind == "acrylic" ? NSVisualEffectMaterialHUDWindow : kind == "mica-alt" ? NSVisualEffectMaterialSidebar : NSVisualEffectMaterialUnderWindowBackground;
+        effect.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+        return true;
     }
 
     void set_title(const std::string& t) override { window.title = ns(t); }
@@ -456,6 +489,7 @@ public:
     void set_chrome_band(double) override {}
     bool supports_css_drag() override { return false; }
     void set_background(const std::string&) override {}
+    bool set_backdrop(const std::string&, bool) override { return false; }
 };
 
 MacWebWindow* window_for(WKWebView* v) {
@@ -584,6 +618,38 @@ static BOOL in_rects(NSArray<NSValue*>* rects, NSPoint p) {
 @implementation JspWebNSWindow
 - (BOOL)canBecomeKeyWindow { return YES; }
 - (BOOL)canBecomeMainWindow { return YES; }
+- (void)miniaturize:(id)sender {
+    JspWebWindowDelegate* d = [self.delegate isKindOfClass:JspWebWindowDelegate.class] ? (JspWebWindowDelegate*)self.delegate : nil;
+    if (d.owner && d.owner->main && tray_state().hideOnMinimize) {
+        [self orderOut:nil];
+        return;
+    }
+    [super miniaturize:sender];
+}
+@end
+
+@implementation JspTrayTarget
+- (void)chosen:(NSMenuItem*)item {
+    if (item.tag == -1) show_main_window();
+    else if (item.tag >= 0 && item.tag < (NSInteger)self.ids.count) tray_chosen(u8(self.ids[item.tag]));
+}
+@end
+
+@implementation JspDockProgress
+- (void)drawRect:(NSRect)dirty {
+    [NSApp.applicationIconImage drawInRect:self.bounds];
+    if (!self.state.length || [self.state isEqualToString:@"none"]) return;
+    const NSRect b = self.bounds;
+    const NSRect track = NSMakeRect(b.size.width * 0.1, b.size.height * 0.08, b.size.width * 0.8, b.size.height * 0.1);
+    [[NSColor colorWithWhite:0 alpha:0.6] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:track xRadius:track.size.height / 2 yRadius:track.size.height / 2] fill];
+    const bool spin = [self.state isEqualToString:@"indeterminate"];
+    NSRect bar = NSInsetRect(track, 2, 2);
+    bar.size.width = spin ? bar.size.width : std::max(bar.size.height, bar.size.width * self.value);
+    NSColor* fill = [self.state isEqualToString:@"paused"] ? NSColor.systemYellowColor : [self.state isEqualToString:@"error"] ? NSColor.systemRedColor : spin ? NSColor.systemGrayColor : NSColor.controlAccentColor;
+    [fill setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:bar xRadius:bar.size.height / 2 yRadius:bar.size.height / 2] fill];
+}
 @end
 
 @implementation JspWebWindowDelegate
@@ -620,6 +686,13 @@ static BOOL in_rects(NSArray<NSValue*>* rects, NSPoint p) {
 }
 - (void)windowDidBecomeKey:(NSNotification*)n { [self activated:YES]; }
 - (void)windowDidResignKey:(NSNotification*)n { [self activated:NO]; }
+- (BOOL)windowShouldClose:(NSWindow*)sender {
+    if (self.owner && self.owner->main && tray_state().hideOnClose) {
+        [sender orderOut:nil];
+        return NO;
+    }
+    return YES;
+}
 - (void)windowWillClose:(NSNotification*)n {
     MacWebWindow* w = self.owner;
     if (!w || w->main) return;
@@ -764,6 +837,106 @@ static Json body_json(WKScriptMessage* msg) {
 namespace jsp::web {
 
 std::string platform_name() { return "macos"; }
+
+namespace {
+
+NSStatusItem* g_status = nil;
+JspTrayTarget* g_trayTarget = nil;
+std::string g_statusIconKey;
+JspDockProgress* g_dock = nil;
+
+NSImage* status_image(const TrayState& t) {
+    NSImage* img = nil;
+    if (!t.player) {
+        NSImage* ico = [[NSImage alloc] initWithData:[NSData dataWithBytes:t.icon.data() length:t.icon.size()]];
+        NSImageRep* best = nil;
+        for (NSImageRep* r in ico.representations)
+            if (!best || (best.pixelsWide < 36 ? r.pixelsWide > best.pixelsWide : (r.pixelsWide >= 36 && r.pixelsWide < best.pixelsWide))) best = r;
+        if (best) {
+            img = [[NSImage alloc] initWithSize:NSMakeSize(best.pixelsWide, best.pixelsHigh)];
+            [img addRepresentation:best];
+        }
+    }
+    if (!img) img = [NSApp.applicationIconImage copy];
+    img.size = NSMakeSize(18, 18);
+    return img;
+}
+
+}
+
+void tray_update() {
+    const TrayState& t = tray_state();
+    if (!t.shown) {
+        if (g_status) [NSStatusBar.systemStatusBar removeStatusItem:g_status];
+        g_status = nil;
+        g_statusIconKey.clear();
+        return;
+    }
+    if (!g_status) g_status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    if (!g_trayTarget) g_trayTarget = [JspTrayTarget new];
+    const std::string key = t.player ? std::string("player") : "ico:" + t.icon;
+    if (key != g_statusIconKey) {
+        g_status.button.image = status_image(t);
+        g_statusIconKey = key;
+    }
+    g_status.button.toolTip = ns(t.tooltip.empty() ? std::string("foobar2000") : t.tooltip);
+    NSMenu* menu = [NSMenu new];
+    menu.autoenablesItems = NO;
+    NSMutableArray<NSString*>* ids = [NSMutableArray new];
+    for (const TrayItem& it : t.items) {
+        if (it.separator) {
+            [menu addItem:NSMenuItem.separatorItem];
+            continue;
+        }
+        NSMenuItem* mi = [[NSMenuItem alloc] initWithTitle:ns(it.label) action:@selector(chosen:) keyEquivalent:@""];
+        mi.target = g_trayTarget;
+        mi.tag = (NSInteger)ids.count;
+        mi.enabled = it.enabled && !it.title;
+        mi.state = it.checked ? NSControlStateValueOn : NSControlStateValueOff;
+        [ids addObject:ns(it.id)];
+        [menu addItem:mi];
+    }
+    if (!menu.numberOfItems) {
+        NSMenuItem* show = [[NSMenuItem alloc] initWithTitle:@"Show foobar2000" action:@selector(chosen:) keyEquivalent:@""];
+        show.target = g_trayTarget;
+        show.tag = -1;
+        [menu addItem:show];
+    }
+    g_trayTarget.ids = ids;
+    g_status.menu = menu;
+}
+
+void show_main_window() {
+    if (WebWindow* w = find_window("main")) w->focus();
+}
+
+void hide_main_window() {
+    if (auto* w = static_cast<MacWebWindow*>(find_window("main"))) [w->window orderOut:nil];
+}
+
+bool taskbar_buttons(const std::vector<TaskbarButton>&) { return false; }
+
+bool taskbar_progress(const std::string& state, double value) {
+    NSDockTile* tile = NSApp.dockTile;
+    if (state == "none") {
+        if (g_dock) {
+            tile.contentView = nil;
+            g_dock = nil;
+            [tile display];
+        }
+        return true;
+    }
+    const double rounded = std::round(value * 100) / 100;
+    if (g_dock && [g_dock.state isEqualToString:ns(state)] && g_dock.value == rounded) return true;
+    if (!g_dock) {
+        g_dock = [[JspDockProgress alloc] initWithFrame:NSMakeRect(0, 0, tile.size.width, tile.size.height)];
+        tile.contentView = g_dock;
+    }
+    g_dock.state = ns(state);
+    g_dock.value = rounded;
+    [tile display];
+    return true;
+}
 
 PowerState power_state() {
     PowerState p;

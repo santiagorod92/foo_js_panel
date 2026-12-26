@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 usage() {
   cat <<'USAGE'
-Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|windowless|catrox|textdisplay|features|mcp|webui|webui-gf|webpanel; win11-arm: webui|webui-gf|webpanel too)
+Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|editor-error|httpcache|windowless|catrox|textdisplay|features|mcp|webui|webui-gf|webpanel; win11-arm: webui|webui-gf|webpanel too)
        scripts/ui-test.sh win11-arm catrox
        scripts/ui-test.sh win11-arm menus|images|wheel|editor
 Runs tests/scripts/smoke.js in a real foobar2000, hosted by Panels UI through the
@@ -54,7 +54,13 @@ webpanel (mac, mac-vm, win11-arm) shows tests/skins/panels-ui-webpanel: a JS Pan
 in Panels UI, the Web Panel running tests/webui-panel as the Web UI template (the UI module stays Panels UI);
 the page reports window.getMode = panel and that window.minimize leaves foobar2000 alone.
 webui-gf does the same with tests/webui-gf, a Gatefold 2.x style template that gets window.gf: a round of
-gf calls, the live audio stream (a local track on repeat through Null Output), then the theme updating itself (storage.write of a new version, theme.activate, theme.rollback).
+gf calls (equalizer, ReplayGain write and clear, playback speed, tray, taskbar, backdrop, player shortcuts), the live
+audio stream (a local track on repeat through Null Output), then the theme updating itself (storage.write of a new
+version, theme.activate, theme.rollback).
+editor-error (mac-vm) runs tests/scripts/editor.js, which has a syntax error, clicks the error the panel shows
+and asserts the editor opens on its line.
+httpcache (mac-vm) serves a counter on the guest's 127.0.0.1:41799 (Cache-Control: max-age=60) and runs
+tests/scripts/httpcache.js: a second fetch of the same URL comes from JS Panel's HTTP cache, another URL doesn't.
 navidrome (mac-vm, win11-arm) points foo_navidrome at NAVIDROME_TEST_URL as NAVIDROME_TEST_USERNAME /
 NAVIDROME_TEST_PASSWORD (a read-only account; foo_navidrome's own server settings are put back afterwards),
 clears the waveform cache and runs tests/webui-nd as the Web UI template: six Navidrome tracks played through
@@ -94,7 +100,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="$1"
 SCENARIO="${2:-smoke}"
-case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|mac:webui|mac-vm:webui|win11-arm:webui|mac:webui-gf|mac-vm:webui-gf|win11-arm:webui-gf|mac-vm:navidrome|win11-arm:navidrome|mac:webpanel|mac-vm:webpanel|win11-arm:webpanel|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
+case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|mac-vm:editor-error|mac-vm:httpcache|mac:webui|mac-vm:webui|win11-arm:webui|mac:webui-gf|mac-vm:webui-gf|win11-arm:webui-gf|mac-vm:navidrome|win11-arm:navidrome|mac:webpanel|mac-vm:webpanel|win11-arm:webpanel|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
 SHOTS="$REPO/build/ui-test"
 mkdir -p "$SHOTS"
 if [ "$SCENARIO" = navidrome ]; then
@@ -182,6 +188,7 @@ MENUS_EXPECT=('foo_js_panel .* QuickJS' 'menus: showing' 'menus: picked 0' 'inpu
 DEFAULT_UI_MODULE='6EBCE8DE-A55C-4E09-9EFE-A8B6A66D69FD'
 CUSTOM_LAYOUT_ID='93759692-3FF5-4301-8E1A-237D98BCB38F'
 WEB_UI_MODULE='8A3F5C21-6D4E-4B97-A10C-3E72D95846B3'
+PANELS_UI_MODULE='6F0A1B2C-3D4E-4F50-9A1B-2C3D4E5F6071'
 WEB_TEMPLATE='cfg_var.2D6B9E14-7C30-4A85-9F42-0B81E65DA327'
 ND_CFG="'cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF0101','cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF0102','cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF0103','cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF010A','cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF011B','cfg_var.A1B2C3D4-1111-2222-AABB-CCDDEEFF011C'"
 ND_DELETE_SQL="delete from configStrings where name in ($ND_CFG);"
@@ -208,7 +215,7 @@ NAVIDROME_EXPECT=('foo_js_panel .* QuickJS' 'navidrome: library total=[1-9][0-9]
 WEBUIGF_EXPECT=('foo_js_panel .* QuickJS' 'webui-gf: page v1 step=start fb2k=undefined host=JS Panel version=[0-9.]+ dataDir=%profile%'
                 'webui-gf: keys cmd-as-ctrl=ok caps=rgWrite,playlistEdit,libraryChanges'
                 'webui-gf: calls playlists=[1-9][0-9]* state=[a-z]+ albums=[0-9]+ tf=1 menu=[1-9][0-9]* zoom=1 storage=hello entries=1'
-                'webui-gf: eq enabled=true inChain=true gain=6 preamp=12 bands=10 event=true power=boolean' 'webui-gf: library rev=number same=true old=true offset=(true|n/a)' 'webui-gf: waves shared=ok superseded=ok next=true' 'webui-gf: waves decoded=peaks next=peaks' 'webui-gf: edit replace=3 undo=false/true relink=1/1 rows=ok' 'webui-gf: stream tag=gf-test channels=[1-9] rate=[1-9][0-9]+ cap=true written=true even=true reopened=true' 'webui-gf: calls done ok=[0-9]+ failed=0 theme=[0-9.]+' 'updated by the page to 9[.]9[.]9' 'webui-gf: updated page=v2 previous=string'
+                'webui-gf: eq enabled=true inChain=true gain=6 preamp=12 bands=10 event=true power=boolean' 'webui-gf: library rev=number same=true old=true offset=(true|n/a)' 'webui-gf: waves shared=ok superseded=ok next=true' 'webui-gf: waves decoded=peaks next=peaks' 'webui-gf: edit replace=3 undo=false/true relink=1/1 rows=ok' 'webui-gf: replaygain write=done gain=-6.5 peak=0.5 clear=done cleared=true' 'webui-gf: stream tag=gf-test channels=[1-9] rate=[1-9][0-9]+ cap=true written=true even=true reopened=true' 'webui-gf: speed set=1.5/true varispeed=0.8/false inChain=true event=true rate=1.5' 'playback speed: 1.5' 'webui-gf: shell tray=true items=5 hide=true buttons=(2|unsupported) backdrop=boolean/true shortcut=false import=false' 'webui-gf: calls done ok=[0-9]+ failed=0 theme=[0-9.]+' 'updated by the page to 9[.]9[.]9' 'webui-gf: updated page=v2 previous=string'
                 'rolled back by the page' 'webui-gf: rolled back page=v1')
 WEBPANEL_EXPECT=('foo_js_panel .* QuickJS' 'smoke: paint' 'webpanel: mode=panel window=panel-[0-9]+ html=platform-mac state=[a-z]+ minimized=false'
                  'reloading the Web UI: a file of jsp-webui-test changed')
@@ -260,6 +267,11 @@ mac_restore() {
     else m "sqlite3 '$MAC_DB' \"delete from configStrings where name='Mac.UI.layoutID';\""; fi
     m "if [ -f '$MAC_LAYOUT_SAVED' ]; then cp '$MAC_LAYOUT_SAVED' '$MAC_PROFILE/UI-Layout.txt'; else rm -f '$MAC_PROFILE/UI-Layout.txt'; fi"
     say "restored the UI module and the layout"
+  fi
+  [ "$SCENARIO" = httpcache ] && m "pkill -f 'LocalPort=>41799' 2>/dev/null; true"
+  if [ -n "${MAC_PUI_SAVED:-}" ]; then
+    m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$MAC_PUI_PREV');\""
+    say "restored the UI module"
   fi
   m "MAC_LOCAL_STATE='$MAC_LOCAL_STATE' '$MAC_REPO/scripts/mac-local.sh' --restore"
   if [ -n "$MAC_PREV_VERBOSE" ]; then m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',$MAC_PREV_VERBOSE);\""
@@ -320,6 +332,7 @@ mac_smoke() {
   fi
   local script="$MAC_REPO/tests/scripts/$SCENARIO.js"
   [ "$SCENARIO" = editor ] && script="$MAC_REPO/tests/scripts/editor-open.js"
+  [ "$SCENARIO" = editor-error ] && script="$MAC_REPO/tests/scripts/editor.js"
   { [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ] || [ "$SCENARIO" = navidrome ]; } && script="$MAC_REPO/tests/scripts/smoke.js"
   if [ "$SCENARIO" = catrox ]; then
     script="$MAC_LOCAL_STATE/catrox.js"
@@ -334,6 +347,13 @@ mac_smoke() {
   m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$VERBOSE',1);\""
   [ "$SCENARIO" = smoke ] && m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('$PANEL_FONTS','$script'||char(9)||'$SMOKE_FONT'||char(10));\""
   { [ "$SCENARIO" = mcp ] || [ "$SCENARIO" = webui ]; } && m "sqlite3 '$MAC_DB' \"insert or replace into configInts(name,value) values('$MCP_ENABLED',1); insert or replace into configStrings(name,value) values('$MCP_TOKEN','$MCP_TEST_TOKEN');\""
+  if [ "$PLATFORM" = mac-vm ]; then
+    MAC_PUI_PREV="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
+    if [ -n "$MAC_PUI_PREV" ] && [ "$MAC_PUI_PREV" != "$PANELS_UI_MODULE" ]; then
+      m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$PANELS_UI_MODULE');\""
+      MAC_PUI_SAVED=1
+    fi
+  fi
   if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ] || [ "$SCENARIO" = navidrome ]; then
     MAC_PREV_MODULE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='ui.module'\"")"
     MAC_PREV_TEMPLATE="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='$WEB_TEMPLATE'\"")"
@@ -360,6 +380,16 @@ $(printf '%s\n' "$ND_SAVE_SQL" | m "sqlite3 '$MAC_DB'")"
     m "printf '%s\\n' 'splitter horizontal style=thin' ' splitter vertical style=thin' '  foo_js_panel script=\"$MAC_REPO/tests/scripts/layout-a.js\"' '  foo_js_panel script=\"$MAC_REPO/tests/scripts/layout-b.js\"' '  foo_js_panel' ' playback-controls' > '$MAC_PROFILE/UI-Layout.txt'"
     m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$DEFAULT_UI_MODULE'); insert or replace into configStrings(name,value) values('Mac.UI.layoutID','$CUSTOM_LAYOUT_ID');\""
   fi
+  if [ "$SCENARIO" = webpanel ] && [ "${DUI:-0}" = 1 ]; then
+    MAC_PREV_LAYOUT_ID="$(m "sqlite3 '$MAC_DB' \"select value from configStrings where name='Mac.UI.layoutID'\"")"
+    MAC_LAYOUT_SAVED="$MAC_LOCAL_STATE/UI-Layout.txt"
+    m "[ -f '$MAC_PROFILE/UI-Layout.txt' ] && cp '$MAC_PROFILE/UI-Layout.txt' '$MAC_LAYOUT_SAVED'; true"
+    m "printf '%s\\n' 'splitter horizontal style=thin' ' foo_js_panel script=\"$script\"' ' web_panel' > '$MAC_PROFILE/UI-Layout.txt'"
+    m "sqlite3 '$MAC_DB' \"insert or replace into configStrings(name,value) values('ui.module','$DEFAULT_UI_MODULE'); insert or replace into configStrings(name,value) values('Mac.UI.layoutID','$CUSTOM_LAYOUT_ID');\""
+  fi
+  if [ "$SCENARIO" = httpcache ]; then
+    m "pkill -f 'LocalPort=>41799' 2>/dev/null; nohup perl -MIO::Socket::INET -e '\$s=IO::Socket::INET->new(LocalAddr=>q(127.0.0.1),LocalPort=>41799,Listen=>5,ReuseAddr=>1) or die; \$n=0; while (\$c=\$s->accept) { while (<\$c>) { last if /^\\r?\\n\$/ } \$n++; \$b=qq(hit \$n); print \$c qq(HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\nCache-Control: max-age=60\\r\\nContent-Length: ).length(\$b).qq(\\r\\nConnection: close\\r\\n\\r\\n\$b); close \$c }' >/dev/null 2>&1 &"
+  fi
   local start; start=$(( $(m "wc -c < '$MAC_LOG' 2>/dev/null || echo 0") + 1 ))
   mac_log() { m "tail -c +$start '$MAC_LOG' 2>/dev/null" || true; }
   say "launch foobar2000"
@@ -370,6 +400,8 @@ $(printf '%s\n' "$ND_SAVE_SQL" | m "sqlite3 '$MAC_DB'")"
   [ "$SCENARIO" = wsh ] && ready='wsh: timer'
   [ "$SCENARIO" = reload ] && ready='reload: generation 1'
   [ "$SCENARIO" = editor ] && ready='editor: open' && EXPECT=('foo_js_panel .* QuickJS' 'editor: open editor 42 true')
+  [ "$SCENARIO" = httpcache ] && ready='httpcache: ' && EXPECT=('foo_js_panel .* QuickJS' 'httpcache: cached=true fresh=true first=hit [0-9]+')
+  [ "$SCENARIO" = editor-error ] && ready='SyntaxError' && EXPECT=('foo_js_panel .* QuickJS' 'editor[.]js.*SyntaxError') && EXPECTED_ERRORS='editor[.]js'
   [ "$SCENARIO" = import ] && ready='titlebar[.]js'
   [ "$SCENARIO" = import ] && EXPECT=("${IMPORT_EXPECT[@]}")
   [ "$SCENARIO" = catrox ] && ready='Theme.js.Menu[.]js' && EXPECT=("${CATROX_EXPECT[@]}")
@@ -539,6 +571,13 @@ $(printf '%s\n' "$ND_SAVE_SQL" | m "sqlite3 '$MAC_DB'")"
   [ "$SCENARIO" = editor ] && sleep 2
   if [ "$PLATFORM" = mac-vm ]; then
     "$MAC_VM" shot "$SHOTS/mac-vm-$SCENARIO.png" >/dev/null 2>&1 && say "screenshot $SHOTS/mac-vm-$SCENARIO.png"
+    if [ "$SCENARIO" = editor-error ]; then
+      EXPECT+=('editor: .*editor[.]js at line 3')
+      "$MAC_VM" click 640 330 >/dev/null
+      sleep 2.5
+      "$MAC_VM" shot "$SHOTS/mac-vm-editor-error.png" >/dev/null 2>&1 && say "screenshot $SHOTS/mac-vm-editor-error.png"
+      log="$(mac_log)"
+    fi
     if [ "$SCENARIO" = editor ]; then
       EXPECT+=('console: answer [*] 2 = 84' 'console: name[.]toUpperCase[(][)] = "EDITOR"')
       "$MAC_VM" click 640 300 >/dev/null

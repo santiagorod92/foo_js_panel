@@ -109,6 +109,7 @@ public:
     virtual void titlebar_double_click() {}
     virtual void set_chrome_band(double) {}
     virtual void capture(std::function<void(std::string png)> done) { done({}); }
+    virtual bool set_backdrop(const std::string&, bool) { return false; }
 
     std::string id, url, profile = "legacy";
     bool main = false, panel = false, frameless = false;
@@ -155,5 +156,7 @@ std::string lower(std::string_view s);
 bool icontains(std::string_view hay, std::string_view needle);
 std::string expand_path_vars(std::string path, const std::map<std::string, std::string>& vars);
 std::uint64_t fnv1a(std::string_view bytes);
+bool ico_pick(std::string_view ico, int size, std::size_t& offset, std::size_t& length);
+unsigned shortcut_code(unsigned vk, bool ctrl, bool alt, bool shift, bool win);
 
 }

@@ -870,6 +870,7 @@ void stop() {
     g_watch.release();
     audio_stop();
     power_stop();
+    tray_stop();
 }
 
 namespace {

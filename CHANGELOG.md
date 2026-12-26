@@ -3,6 +3,26 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.22.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.21.0...v1.22.0) (2026-12-26)
+
+### Added
+- **Web UI: Gatefold's playback speed.** The *Sound* panel's speed card now works on macOS and
+  Windows, from 0.5× to 2×, keeping the pitch (time-stretch) or not (varispeed). The first change
+  adds *JS Panel playback speed* to foobar2000's DSP chain.
+- **Web UI: Gatefold's tray icon.** Its icon and menu show in the notification area on Windows and
+  in the menu bar on macOS, and Gatefold can hide its window there when it's minimized or closed.
+- **Web UI: taskbar and Dock.** Gatefold's buttons in the taskbar thumbnail and its progress on the
+  taskbar button work on Windows; on macOS the progress shows on the Dock icon.
+- **Web UI: Mica and acrylic.** Gatefold's window backdrops work on Windows 11; on macOS they make
+  the window translucent.
+- **Web UI: foobar2000's keyboard shortcuts** work while Gatefold has the focus, and Gatefold's
+  *Exit* and *Restart* close or restart foobar2000.
+
+### Fixed
+- Gatefold 2.8 no longer freezes half-drawn on macOS: its spectrum analyzer asks the browser for its canvas
+  size in device pixels, which macOS's WebKit refuses, and that stopped the whole interface from
+  starting. JS Panel now answers that request with the size in points instead.
+
 ## [1.21.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.20.0...v1.21.0) (2026-12-22)
 
 ### Added

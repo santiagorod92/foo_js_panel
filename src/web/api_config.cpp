@@ -1,6 +1,7 @@
 #include "web/host.h"
 #include "core/panel.h"
 #include "core/settings.h"
+#include "core/log.h"
 
 #include <algorithm>
 #include <cmath>
@@ -800,6 +801,25 @@ JSP_WEB_API(register_gf_config) {
         }
         return Json::object().set("components", out);
     });
+    def("gf/misc.exit", [](const Call&) {
+        post([] { standard_commands::main_exit(); });
+        return Json();
+    });
+    def("gf/host.restart", [](const Call&) {
+        post([] {
+            if (!standard_commands::main_restart()) log::warn("web", "foobar2000 couldn't restart itself");
+        });
+        return Json::object().set("restarting", true);
+    });
+    def("gf/host.importOld", [](const Call&) { return Json::object().set("found", false); });
+    def("gf/input.playerShortcut", [](const Call& c) {
+        const long long key = c.integer("key");
+        if (key < 1 || key > 254) fail("INVALID_PARAMS", "key must be a virtual key code");
+        const bool mac = platform_name() == "macos";
+        const bool ctrl = c.flag("ctrl") || (mac && c.flag("win"));
+        const unsigned code = shortcut_code((unsigned)key, ctrl, c.flag("alt"), c.flag("shift"), !mac && c.flag("win"));
+        return Json::object().set("handled", keyboard_shortcut_manager_v2::get()->process_keydown_simple(code));
+    });
     def("gf/host.log", [](const Call& c) {
         if (c.str("level") == "error" || c.str("level") == "warn") log_page(c.window(), "error", c.str("message"));
         return Json();
@@ -825,13 +845,7 @@ JSP_WEB_API(register_gf_config) {
             },
             reply);
     });
-    for (const char* m : { "speed.get", "speed.set" })
-        def((std::string("gf/") + m).c_str(), [](const Call&) -> Json { fail("NOT_AVAILABLE", "playback speed needs Gatefold's own component"); });
-    for (const char* m : { "host.importOld", "host.restart", "component.update",
-                           "taskbar.setButtons", "taskbar.updateButton", "taskbar.setProgress", "tray.show",
-                           "tray.hide", "tray.setTooltip", "tray.setMenu", "tray.updateItem", "tray.setHide", "input.playerShortcut", "misc.exit" }) {
-        def((std::string("gf/") + m).c_str(), [](const Call&) -> Json { fail("UNSUPPORTED", "not available in this host"); });
-    }
+    def("gf/component.update", [](const Call&) -> Json { fail("UNSUPPORTED", "JS Panel is updated from foobar2000's components page"); });
 }
 
 }

@@ -106,6 +106,32 @@ struct PowerState {
     int percent = -1;
 };
 PowerState power_state();
+double playback_rate();
+
+struct TrayItem {
+    std::string id, label, action;
+    bool separator = false, title = false, checked = false, enabled = true;
+};
+struct TrayState {
+    bool shown = false, player = false, hideOnMinimize = false, hideOnClose = false;
+    std::string icon, tooltip;
+    std::vector<TrayItem> items;
+};
+const TrayState& tray_state();
+void tray_clicked(bool twice);
+void tray_chosen(const std::string& id);
+void tray_update();
+void tray_stop();
+void show_main_window();
+void hide_main_window();
+
+struct TaskbarButton {
+    std::string id, icon, tooltip;
+    bool enabled = true, visible = true;
+};
+bool taskbar_buttons(const std::vector<TaskbarButton>& buttons);
+bool taskbar_progress(const std::string& state, double value);
+void taskbar_clicked(const std::string& id);
 std::string bridge_transport();
 
 }

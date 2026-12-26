@@ -425,6 +425,11 @@ std::string bridge_script(std::string_view platform, std::string_view transport,
     js += R"JS(  if (host.platform === 'macos') {
     const asCtrl = (e) => { if (e.metaKey && !e.ctrlKey) Object.defineProperty(e, 'ctrlKey', { value: true }); };
     for (const type of ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'click', 'dblclick', 'pointerdown', 'pointerup', 'wheel']) addEventListener(type, asCtrl, true);
+    const ro = window.ResizeObserver && ResizeObserver.prototype, observe = ro && ro.observe;
+    if (observe) ro.observe = function (target, options) {
+      try { return observe.call(this, target, options); }
+      catch (e) { if (!options || options.box !== 'device-pixel-content-box') throw e; return observe.call(this, target, { ...options, box: 'content-box' }); }
+    };
   }
   const mark = () => document.documentElement.classList.add('platform-' + (host.platform === 'macos' ? 'mac' : host.platform));
   if (document.documentElement) mark();
@@ -737,6 +742,34 @@ std::string migrate_page(const std::string& sendJs) {
 std::string restore_script(const Json& items, const std::string& origin) {
     return "if (window === window.top && location.origin === " + Json(origin).dump() + ") (() => { const d = " + items.dump() +
            "; for (const k of Object.keys(d)) { try { if (localStorage.getItem(k) === null) localStorage.setItem(k, d[k]); } catch (e) {} } })();";
+}
+
+bool ico_pick(std::string_view b, int size, std::size_t& offset, std::size_t& length) {
+    auto u16 = [&](std::size_t o) { return (unsigned)(unsigned char)b[o] | ((unsigned)(unsigned char)b[o + 1] << 8); };
+    auto u32 = [&](std::size_t o) { return (std::size_t)u16(o) | ((std::size_t)u16(o + 2) << 16); };
+    if (b.size() < 6 || u16(0) != 0 || u16(2) != 1) return false;
+    const unsigned n = u16(4);
+    int best = -1, bestW = 0;
+    for (unsigned i = 0; i < n && 6 + 16 * (std::size_t)(i + 1) <= b.size(); i++) {
+        int w = (unsigned char)b[6 + 16 * i];
+        if (!w) w = 256;
+        const bool better = best < 0 || (bestW < size ? w > bestW : (w >= size && w < bestW));
+        if (better) best = (int)i, bestW = w;
+    }
+    if (best < 0) return false;
+    const std::size_t e = 6 + 16 * (std::size_t)best;
+    length = u32(e + 8);
+    offset = u32(e + 12);
+    return length > 0 && offset <= b.size() && length <= b.size() - offset;
+}
+
+unsigned shortcut_code(unsigned vk, bool ctrl, bool alt, bool shift, bool win) {
+    unsigned code = vk & 0xFF;
+    if (shift) code |= 0x100;
+    if (ctrl) code |= 0x200;
+    if (alt) code |= 0x400;
+    if (win) code |= 0x800;
+    return code;
 }
 
 }
