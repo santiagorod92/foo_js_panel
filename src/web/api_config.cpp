@@ -818,7 +818,12 @@ JSP_WEB_API(register_gf_config) {
         const bool mac = platform_name() == "macos";
         const bool ctrl = c.flag("ctrl") || (mac && c.flag("win"));
         const unsigned code = shortcut_code((unsigned)key, ctrl, c.flag("alt"), c.flag("shift"), !mac && c.flag("win"));
+#ifdef FOOBAR2000_HAVE_KEYBOARD_SHORTCUTS
         return Json::object().set("handled", keyboard_shortcut_manager_v2::get()->process_keydown_simple(code));
+#else
+        (void)code;
+        return Json::object().set("handled", false);
+#endif
     });
     def("gf/host.log", [](const Call& c) {
         if (c.str("level") == "error" || c.str("level") == "warn") log_page(c.window(), "error", c.str("message"));
