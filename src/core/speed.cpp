@@ -220,7 +220,7 @@ void SpeedProcessor::stretch(std::vector<float>& out) {
         m_prev = chosen;
         m_first = false;
         m_pos += (double)hop * m_settings.rate;
-        trim(std::min(m_prev + hop, std::llround(m_pos) - seek));
+        trim(std::min<std::int64_t>(m_prev + hop, std::llround(m_pos) - seek));
     }
 }
 
