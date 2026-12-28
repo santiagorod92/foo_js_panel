@@ -144,10 +144,10 @@ mac-restore:
 
 RENDER_BIN = build/tools/render_script
 QJS_C = third_party/quickjs/dtoa.c third_party/quickjs/libregexp.c third_party/quickjs/libunicode.c third_party/quickjs/quickjs.c third_party/miniz/miniz.c
-$(RENDER_BIN): tools/render_script.mm third_party/lodash/lodash.js $(wildcard third_party/smp_docs/*.js) src/core/js_engine.cpp src/core/theme_patches.cpp src/core/js_engine.h src/core/image_ops.cpp src/core/audio_meters.cpp src/core/ui_module.cpp $(PANELS_UI_SRC)/platform/mac/mac_canvas.mm
+$(RENDER_BIN): tools/render_script.mm third_party/lodash/lodash.js $(wildcard third_party/smp_docs/*.js) src/core/js_engine.cpp src/core/script_helpers.cpp src/core/error_view.cpp src/core/theme_patches.cpp src/core/js_engine.h src/core/image_ops.cpp src/core/audio_meters.cpp src/core/ui_module.cpp $(PANELS_UI_SRC)/platform/mac/mac_canvas.mm
 	@mkdir -p build/tools/qjs
 	@for f in $(QJS_C); do $(CC_HOST) -std=gnu11 -O2 -w -D_GNU_SOURCE -c $$f -o build/tools/qjs/$$(basename $$f .c).o; done
-	$(CXX_HOST) -std=c++20 -O1 -fobjc-arc -DJSP_THIRD_PARTY='"$(CURDIR)/third_party/"' -Isrc -I$(PANELS_UI_SRC) -Ithird_party/quickjs -Ithird_party/miniz tools/render_script.mm src/core/js_engine.cpp src/core/image_ops.cpp src/core/audio_meters.cpp src/core/theme_patches.cpp src/core/ui_module.cpp \
+	$(CXX_HOST) -std=c++20 -O1 -fobjc-arc -DJSP_THIRD_PARTY='"$(CURDIR)/third_party/"' -Isrc -I$(PANELS_UI_SRC) -Ithird_party/quickjs -Ithird_party/miniz tools/render_script.mm src/core/js_engine.cpp src/core/script_helpers.cpp src/core/error_view.cpp src/core/image_ops.cpp src/core/audio_meters.cpp src/core/theme_patches.cpp src/core/ui_module.cpp \
 	  $(PANELS_UI_SRC)/platform/mac/mac_canvas.mm build/tools/qjs/*.o -framework CoreGraphics -framework CoreText -framework ImageIO \
 	  -framework CoreFoundation -framework Foundation -o $(RENDER_BIN)
 mac-shot:

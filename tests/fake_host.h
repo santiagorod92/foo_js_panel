@@ -177,6 +177,14 @@ struct FakeHost : jsp::JsHost {
     double playback_length() override { return length; }
     void playback(jsp::Playback cmd) override { commands.push_back(cmd); }
     void console(const std::string& text) override { console_lines.push_back(text); }
+    std::vector<std::string> fonts, reportedMissing;
+    bool hasFocus = false;
+    bool register_font(const std::string& path) override {
+        fonts.push_back(path);
+        return true;
+    }
+    bool focused() override { return hasFocus; }
+    void missing_api(const std::string& name) override { reportedMissing.push_back(name); }
     jsp::LibraryState navidrome_state() override { return library; }
     void navidrome_albums(jsp::AlbumsDone done) override {
         if (deferLibrary) waiting.push_back(std::move(done));

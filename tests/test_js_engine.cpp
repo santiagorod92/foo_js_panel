@@ -195,7 +195,8 @@ TEST("engine: syntax errors fail the load and are painted") {
     CHECK(e.error().find("SyntaxError") != std::string::npos);
     t::RecordingCanvas c;
     e.paint(c);
-    CHECK(has_prefix(c, "text \"JS Panel: script error"));
+    CHECK(has_prefix(c, "text \"Script error in broken.js, line 1\""));
+    CHECK(has_prefix(c, "text \"Edit at line 1\""));
     CHECK(!host.console_lines.empty());
 }
 

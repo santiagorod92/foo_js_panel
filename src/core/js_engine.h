@@ -1,6 +1,8 @@
 #pragma once
 #include "diagnostics.h"
+#include "error_view.h"
 #include "gfx/canvas.h"
+#include "script_helpers.h"
 #include "waveform.h"
 #include <functional>
 #include <map>
@@ -350,6 +352,10 @@ public:
     virtual std::string jsp3_path() { return {}; }
     virtual std::string bundled_import(const std::string&) { return {}; }
     virtual void missing_api(const std::string&) {}
+    virtual bool register_font(const std::string&) { return false; }
+    virtual void folder_size(const std::string& path, std::function<void(FolderSize)> done) { done(jsp::folder_size(path)); }
+    virtual bool os_64bit() { return sizeof(void*) == 8; }
+    virtual bool focused() { return false; }
 };
 
 using Arg = std::variant<int, double, bool, std::string, TrackPtr, Tracks>;
@@ -373,6 +379,7 @@ public:
     bool load(const std::string& source, const std::string& path);
     bool failed() const;
     const std::string& error() const;
+    ErrorReport error_report(const std::string& mainFile) const;
 
     void paint(pui::gfx::Canvas& canvas);
     void resize(int w, int h);

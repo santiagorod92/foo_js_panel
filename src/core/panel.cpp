@@ -13,6 +13,7 @@
 #include "platform.h"
 #include "platform_tracks.h"
 #include "sample_script.h"
+#include "script_catalog.h"
 #include "settings.h"
 #include <algorithm>
 #include <atomic>
@@ -24,11 +25,18 @@
 #include <thread>
 #include <unordered_set>
 
+#if __has_include("version_generated.h")
+#include "version_generated.h"
+#endif
+#ifndef JSP_VERSION
+#define JSP_VERSION "0.0.0-dev"
+#endif
+
 namespace jsp {
 
 namespace {
 
-enum PanelCommand { kEdit = 1, kChoose, kReload, kSample, kImportPackage, kExportPackage, kFont, kSamples = 100 };
+enum PanelCommand { kEdit = 1, kChoose, kReload, kSample, kImportPackage, kExportPackage, kFont, kCopyError, kSamples = 100, kCatalog = 200 };
 constexpr int kWatchTimer = 0x7FFF0001;
 constexpr int kWatchMs = 1000;
 
@@ -126,8 +134,18 @@ std::string native_dir(const char* path) {
     return p;
 }
 
-void load_fonts() {
+bool register_font_once(const std::string& file) {
     static std::unordered_set<std::string> done;
+    if (done.count(file)) return true;
+    if (!ui::register_font(file)) return false;
+    done.insert(file);
+    for (const auto& [family, postscript] : font_aliases(read_file(file))) pui::gfx::register_font_alias(family, postscript);
+    pui::gfx::fonts_changed();
+    return true;
+}
+
+void load_fonts() {
+    static std::unordered_set<std::string> seen;
     const std::string dir = native_dir(core_api::pathInProfile("foo_js_panel")) + "fonts";
     std::error_code ec;
     for (std::filesystem::directory_iterator it(fs_path(dir), ec), end; !ec && it != end; it.increment(ec)) {
@@ -135,9 +153,9 @@ void load_fonts() {
         std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return (char)std::tolower(c); });
         if (ext != ".ttf" && ext != ".otf" && ext != ".ttc") continue;
         const std::string file = (const char*)it->path().u8string().c_str();
-        if (!done.insert(file).second) continue;
+        if (!seen.insert(file).second) continue;
         const std::string name = (const char*)it->path().filename().u8string().c_str();
-        if (ui::register_font(file)) log::info("js", "font loaded: " + name);
+        if (register_font_once(file)) log::info("js", "font loaded: " + name);
         else log::warn("js", "font not loaded: " + name);
     }
 }
@@ -714,8 +732,33 @@ void Panel::reload() {
     m_surface.invalidate();
 }
 
+ErrorReport Panel::error_report() const { return m_engine->error_report(m_path.empty() ? "<sample>" : m_path); }
+
 void Panel::paint(pui::gfx::Canvas& canvas) {
-    if (m_engine) m_engine->paint(canvas);
+    if (!m_engine) return;
+    if (!m_engine->failed()) m_engine->paint(canvas);
+    if (m_engine->failed()) paint_error(canvas, error_report(), m_errorHover);
+}
+
+void Panel::copy_error() {
+    if (!m_engine || !m_engine->failed()) return;
+    if (ui::copy_to_clipboard(redact_home(error_details(error_report(), JSP_VERSION), ui::home_dir())))
+        log::info("js", "script error details copied");
+}
+
+void Panel::error_mouse(Mouse kind, int x, int y) {
+    const ErrorAction at = kind == Mouse::Leave ? ErrorAction::None : error_action_at(error_report(), m_w, x, y);
+    if (at != m_errorHover) {
+        m_errorHover = at;
+        m_surface.set_cursor(at == ErrorAction::None ? 32512 : 32649);
+        repaint();
+    }
+    if (kind != Mouse::LeftUp) return;
+    switch (at) {
+    case ErrorAction::Reload: reload(); break;
+    case ErrorAction::Copy: copy_error(); break;
+    default: edit_script(); break;
+    }
 }
 
 void Panel::resize(int w, int h) {
@@ -727,7 +770,7 @@ void Panel::resize(int w, int h) {
 
 void Panel::mouse(Mouse kind, int x, int y, unsigned mask) {
     if (!m_engine) return;
-    if (kind == Mouse::LeftUp && m_engine->failed()) return edit_script();
+    if (m_engine->failed() && kind != Mouse::RightUp) return error_mouse(kind, x, y);
     const bool handled = m_engine->mouse(kind, x, y, mask);
     if (kind == Mouse::RightUp && !handled) context_menu(x, y);
 }
@@ -744,7 +787,10 @@ void Panel::char_input(unsigned codepoint) {
     if (codepoint) invoke("on_char", { (int)codepoint });
 }
 
-void Panel::focus(bool focused) { invoke("on_focus", { focused }); }
+void Panel::focus(bool focused) {
+    m_focused = focused;
+    invoke("on_focus", { focused });
+}
 
 bool Panel::key_pressed(int vk) { return m_surface.key_pressed(vk); }
 
@@ -783,6 +829,7 @@ void Panel::context_menu(int x, int y) {
         m.text = text;
         items.push_back(m);
     };
+    if (m_engine && m_engine->failed()) add(kCopyError, "Copy error details");
     add(kEdit, "Edit script…");
     add(kChoose, "Choose script file…");
     add(kReload, "Reload script");
@@ -798,6 +845,18 @@ void Panel::context_menu(int x, int y) {
         gallery.children.push_back(m);
     }
     items.push_back(gallery);
+    MenuItem catalog;
+    catalog.text = "Install from the author";
+    catalog.submenu = true;
+    const auto& known = script_catalog();
+    for (size_t i = 0; i < known.size(); ++i) {
+        MenuItem m;
+        m.id = kCatalog + (int)i;
+        for (char c : known[i].name + " (" + known[i].author + ")…") m.text += c == '&' ? std::string("&&") : std::string(1, c);
+        m.disabled = m_installing;
+        catalog.children.push_back(m);
+    }
+    items.push_back(catalog);
     add(kFont, panel_font(m_path).empty() ? "Font…" : "Font… (custom)");
     MenuItem separator;
     separator.separator = true;
@@ -810,6 +869,7 @@ void Panel::context_menu(int x, int y) {
         if (!path.empty()) set_script(path);
         return;
     }
+    if (picked >= kCatalog && picked < kCatalog + (int)known.size()) return install_from_catalog(known[picked - kCatalog]);
     switch (picked) {
     case kChoose: {
         const std::string path = m_surface.choose_file({ false, "Choose a JS Panel script", "js", "" });
@@ -817,6 +877,7 @@ void Panel::context_menu(int x, int y) {
         break;
     }
     case kEdit: edit_script(); break;
+    case kCopyError: copy_error(); break;
     case kReload: reload(); break;
     case kSample: set_script(std::string()); break;
     case kImportPackage: import_package(); break;
@@ -824,6 +885,43 @@ void Panel::context_menu(int x, int y) {
     case kFont: choose_font(); break;
     default: break;
     }
+}
+
+void Panel::install_from_catalog(const CatalogEntry& e) {
+    if (m_installing) return;
+    if (m_surface.message_box("Download " + e.name + " by " + e.author + " from github.com/" + e.repo + " (commit " + e.commit.substr(0, 7) +
+                                  ") and use it in this panel?\n\nIt's the author's own code: JS Panel runs it as this panel's script. " + e.note,
+                              "JS Panel", 0x4 | 0x20) != 6)
+        return;
+    m_installing = true;
+    log::info("js", "downloading " + e.name + " from " + catalog_url(e));
+    auto abort = m_abort;
+    const std::string profile = profile_path();
+    std::thread([this, abort, e, profile]() {
+        HttpRequest req;
+        req.url = catalog_url(e);
+        const HttpResponse got = run_http_uncached(req, *abort);
+        CatalogInstall r;
+        if (!got.error.empty()) r.error = got.error;
+        else if (got.status != 200) r.error = "GitHub answered " + std::to_string(got.status);
+#ifdef _WIN32
+        else r = install_catalog(e, unpack_catalog_zip(e, got.text, true), profile);
+#else
+        else r = install_catalog(e, unpack_catalog_zip(e, got.text, false), profile);
+#endif
+        if (abort->is_aborting()) return;
+        fb2k::inMainThread([this, abort, e, r]() {
+            if (abort->is_aborting()) return;
+            m_installing = false;
+            if (!r.error.empty()) {
+                log::warn("js", "couldn't install " + e.name + ": " + r.error);
+                m_surface.message_box("Couldn't install " + e.name + ":\n" + r.error, "JS Panel", 0x10);
+                return;
+            }
+            log::info("js", e.name + " installed: " + std::to_string(r.files) + " files, " + std::to_string(r.fonts) + " fonts, " + r.script);
+            set_script(r.script);
+        });
+    }).detach();
 }
 
 void Panel::choose_font() {
@@ -947,6 +1045,25 @@ void Panel::missing_api(const std::string& name) {
     log::console(log::Level::Warn, "js", (m_path.empty() ? std::string("the built-in sample") : m_path) + " uses " + name +
                                              ", which JS Panel doesn't implement");
 }
+
+bool Panel::register_font(const std::string& path) {
+    if (!register_font_once(path)) return false;
+    log::info("js", "font loaded by a script: " + path);
+    return true;
+}
+
+void Panel::folder_size(const std::string& path, std::function<void(FolderSize)> done) {
+    auto abort = m_abort;
+    std::thread([abort, path, done = std::move(done)]() mutable {
+        FolderSize r = jsp::folder_size(path);
+        if (abort->is_aborting()) return;
+        fb2k::inMainThread([abort, r = std::move(r), done = std::move(done)]() {
+            if (!abort->is_aborting()) done(r);
+        });
+    }).detach();
+}
+
+bool Panel::os_64bit() { return ui::os_64bit(); }
 
 std::string Panel::jsp3_path() { return native_dir(core_api::pathInProfile("foo_js_panel")) + "jsp3" + kPathSep; }
 

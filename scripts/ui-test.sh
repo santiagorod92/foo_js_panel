@@ -57,8 +57,8 @@ webui-gf does the same with tests/webui-gf, a Gatefold 2.x style template that g
 gf calls (equalizer, ReplayGain write and clear, playback speed, tray, taskbar, backdrop, player shortcuts), the live
 audio stream (a local track on repeat through Null Output), then the theme updating itself (storage.write of a new
 version, theme.activate, theme.rollback).
-editor-error (mac-vm) runs tests/scripts/editor.js, which has a syntax error, clicks the error the panel shows
-and asserts the editor opens on its line.
+editor-error (mac-vm) runs tests/scripts/editor.js, which has a syntax error, clicks the error view's Copy details
+(the clipboard gets the error) and then the error itself, and asserts the editor opens on its line.
 httpcache (mac-vm) serves a counter on the guest's 127.0.0.1:41799 (Cache-Control: max-age=60) and runs
 tests/scripts/httpcache.js: a second fetch of the same URL comes from JS Panel's HTTP cache, another URL doesn't.
 navidrome (mac-vm, win11-arm) points foo_navidrome at NAVIDROME_TEST_URL as NAVIDROME_TEST_USERNAME /
@@ -326,7 +326,7 @@ mac_smoke() {
     MAC_SKINS_BEFORE="$(mktemp)"
     m "ls '$MAC_PROFILE/foo_ui_panels-skins'" > "$MAC_SKINS_BEFORE"
   fi
-  if [ "$SCENARIO" = dragdrop ]; then
+  if [ "$SCENARIO" = dragdrop ] || [ "$SCENARIO" = editor-error ]; then
     MAC_CLIP="$(mktemp)"
     m pbpaste > "$MAC_CLIP" 2>/dev/null || true
   fi
@@ -572,10 +572,13 @@ $(printf '%s\n' "$ND_SAVE_SQL" | m "sqlite3 '$MAC_DB'")"
   if [ "$PLATFORM" = mac-vm ]; then
     "$MAC_VM" shot "$SHOTS/mac-vm-$SCENARIO.png" >/dev/null 2>&1 && say "screenshot $SHOTS/mac-vm-$SCENARIO.png"
     if [ "$SCENARIO" = editor-error ]; then
-      EXPECT+=('editor: .*editor[.]js at line 3')
+      EXPECT+=('editor: .*editor[.]js at line 3' 'script error details copied')
+      "$MAC_VM" click 277 143 >/dev/null
+      sleep 1
+      m pbpaste | grep -q 'Script error in editor[.]js, line 3' || fail "Copy details didn't put the error on the clipboard"
       "$MAC_VM" click 640 330 >/dev/null
       sleep 2.5
-      "$MAC_VM" shot "$SHOTS/mac-vm-editor-error.png" >/dev/null 2>&1 && say "screenshot $SHOTS/mac-vm-editor-error.png"
+      "$MAC_VM" shot "$SHOTS/mac-vm-editor-error-opened.png" >/dev/null 2>&1 && say "screenshot $SHOTS/mac-vm-editor-error-opened.png"
       log="$(mac_log)"
     fi
     if [ "$SCENARIO" = editor ]; then
@@ -858,6 +861,7 @@ win11_arm_smoke() {
     EXPECTED_ERRORS='editor[.]js'
     wait_log 'SyntaxError' || true
     sleep 2
+    "$vm" shot "$SHOTS/win11-arm-$arch-editor-error.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-editor-error.png"
     "$vm" tap '50%,40%;wait,2500' >/dev/null
     "$vm" shot "$SHOTS/win11-arm-$arch-editor.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-editor.png"
     EXPECT+=('editor: .*editor[.]js at line 3' 'console: window[.]ID = [0-9]+')

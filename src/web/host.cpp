@@ -871,6 +871,7 @@ void stop() {
     audio_stop();
     power_stop();
     tray_stop();
+    menus_stop();
 }
 
 namespace {

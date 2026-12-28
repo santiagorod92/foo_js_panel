@@ -3,6 +3,31 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.23.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.22.0...v1.23.0) (2026-12-27)
+
+### Highlights
+- **Install from the author.** Right-click a panel › *Install from the author* to download Library
+  Tree, Playlist Manager, World Map, Find & Play or Georgia-ReBORN straight from its author's GitHub,
+  fonts included, and run it in that panel. No copying folders or installing fonts by hand.
+- **A clearer script error.** A script that stops on an error now names the file and line and has
+  buttons to edit it at that line, reload it or copy the details for a bug report.
+
+### Added
+- regorxxx's scripts (Library Tree, Playlist Manager, World Map) get the JSplitter extras they check
+  for: `utils.LoadFont` (their icon fonts load by themselves), `utils.MD5`, `utils.CRC32`,
+  `utils.GetFolderSizeAsync` / `GetFolderSizeAsyncV2`, `utils.IsOS64Bit`, `window.IsFocused` and
+  `window.IsUnload`.
+- *Copy error details* in the panel's right-click menu while its script is stopped on an error.
+
+### Fixed
+- 32-bit foobar2000 no longer writes a crash report when it closes with Gatefold running: menus
+  Gatefold had built were released after foobar2000 had shut down.
+- On macOS, fonts that Windows knows by their family name (such as Georgia-ReBORN's *HelveticaNeueLT
+  Pro 65 Md*) are now found once installed, and a font a script installs while running is used
+  right away instead of the fallback.
+- regorxxx's scripts no longer say they need Spider Monkey Panel 1.6.1 or JSplitter.
+- A script that adds an API it finds missing (a polyfill) no longer lists that API as missing.
+
 ## [1.22.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.21.0...v1.22.0) (2026-12-26)
 
 ### Added

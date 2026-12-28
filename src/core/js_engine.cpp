@@ -16,6 +16,7 @@
 #include <iterator>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <map>
 #include <set>
 #include <vector>
@@ -77,8 +78,6 @@ const pui::gfx::ImagePtr& drawable(JSContext* ctx, Bitmap& b);
 
 constexpr std::size_t kSyntaxCheckMemory = 64u * 1024 * 1024;
 constexpr Color kBackground(30, 30, 30);
-constexpr Color kErrorBackground(96, 24, 24);
-constexpr Color kErrorText(255, 230, 230);
 
 }
 
@@ -118,7 +117,7 @@ struct JsEngine::Impl {
     std::string scriptName, scriptAuthor, scriptVersion;
     std::string dialect;
     bool recordMissing = false;
-    std::vector<std::string> missing;
+    std::vector<std::string> missing, unreported;
     std::map<int, MenuCommand> menuCommands;
     int dlgCode = 0, minW = 0, minH = 0, maxW = 0, maxH = 0;
 
@@ -135,6 +134,7 @@ struct JsEngine::Impl {
     int add_timer(JSValueConst fn, int ms, bool repeat);
     void clear_timer(int id);
     void drain_jobs();
+    void report_missing();
     JSValue request_albums(bool artists);
     void settle(int id, const std::vector<LibraryAlbum>& albums, const std::string& error);
     void free_pending();
@@ -2578,6 +2578,50 @@ JSValue utils_DetectCharset(JSContext* ctx, JSValueConst, int argc, JSValueConst
     return JS_NewInt32(ctx, detect_codepage(read_file(path)));
 }
 
+JSValue utils_LoadFont(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    JsEngine::Impl* e = I(ctx);
+    const std::string path = script_relative(e, arg_str(ctx, argc, argv, 0));
+    const std::vector<std::string> names = font_families(read_file(path));
+    if (names.empty() || !e->host.register_font(path)) return JS_NULL;
+    JSValue a = JS_NewArray(ctx);
+    for (uint32_t i = 0; i < names.size(); ++i) JS_SetPropertyUint32(ctx, a, i, new_string(ctx, names[i]));
+    return a;
+}
+
+JSValue utils_MD5(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) { return new_string(ctx, md5_hex(arg_str(ctx, argc, argv, 0))); }
+
+JSValue utils_CRC32(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    const std::string text = arg_str(ctx, argc, argv, 0);
+    return JS_NewUint32(ctx, crc32(arg_bool(ctx, argc, argv, 1, true) ? text : low_bytes(text)));
+}
+
+JSValue utils_GetFolderSizeAsync(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    JsEngine::Impl* e = I(ctx);
+    const int task = e->nextTask++;
+    std::shared_ptr<bool> token = e->alive;
+    e->host.folder_size(fix_path(arg_str(ctx, argc, argv, 0)), [token, e, task](FolderSize r) {
+        if (!*token) return;
+        JSValue args[4] = { JS_NewInt32(e->ctx, task), JS_NewBool(e->ctx, r.ok), JS_NewFloat64(e->ctx, r.bytes), new_string(e->ctx, r.error) };
+        e->call("on_get_folder_size_done", 4, args);
+        for (JSValue& v : args) JS_FreeValue(e->ctx, v);
+    });
+    return JS_NewInt32(ctx, task);
+}
+
+JSValue utils_GetFolderSizeAsyncV2(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    JsEngine::Impl* e = I(ctx);
+    int id = 0;
+    JSValue promise = e->new_promise(id);
+    if (JS_IsException(promise)) return promise;
+    std::shared_ptr<bool> token = e->alive;
+    e->host.folder_size(fix_path(arg_str(ctx, argc, argv, 0)), [token, e, id](FolderSize r) {
+        if (*token) e->settle_promise(id, r.ok ? JS_NewFloat64(e->ctx, r.bytes) : new_string(e->ctx, r.error), r.ok);
+    });
+    return promise;
+}
+
+JSValue utils_IsOS64Bit(JSContext* ctx, JSValueConst) { return JS_NewBool(ctx, I(ctx)->host.os_64bit()); }
+
 const JSCFunctionListEntry kUtilsFuncs[] = {
     JS_CFUNC_DEF("DetectCharset", 1, utils_DetectCharset),
     JS_CFUNC_DEF("GetSysColour", 1, utils_GetSysColour),
@@ -2605,6 +2649,12 @@ const JSCFunctionListEntry kUtilsFuncs[] = {
     JS_CFUNC_DEF("FormatFileSize", 1, utils_FormatFileSize),
     JS_CFUNC_DEF("GetSystemMetrics", 1, utils_GetSystemMetrics),
     JS_CFUNC_DEF("InputBox", 5, utils_InputBox),
+    JS_CFUNC_DEF("LoadFont", 1, utils_LoadFont),
+    JS_CFUNC_DEF("MD5", 1, utils_MD5),
+    JS_CFUNC_DEF("CRC32", 2, utils_CRC32),
+    JS_CFUNC_DEF("GetFolderSizeAsync", 1, utils_GetFolderSizeAsync),
+    JS_CFUNC_DEF("GetFolderSizeAsyncV2", 1, utils_GetFolderSizeAsyncV2),
+    JS_CGETSET_DEF("IsOS64Bit", utils_IsOS64Bit, nullptr),
     JS_PROP_STRING_DEF("Version", "1.6.1", 0),
 };
 
@@ -3073,6 +3123,7 @@ JSValue window_host(JSContext* ctx, JSValueConst, int, JSValueConst*) {
 }
 
 JSValue window_IsVisible(JSContext* ctx, JSValueConst) { return JS_NewBool(ctx, I(ctx)->host.visible()); }
+JSValue window_IsFocused(JSContext* ctx, JSValueConst) { return JS_NewBool(ctx, I(ctx)->host.focused()); }
 JSValue window_IsDark(JSContext* ctx, JSValueConst) { return JS_NewBool(ctx, I(ctx)->host.dark_mode()); }
 JSValue window_IsTransparent(JSContext* ctx, JSValueConst) { return JS_NewBool(ctx, I(ctx)->host.panels_ui_transparent()); }
 JSValue window_InstanceType(JSContext* ctx, JSValueConst) { return JS_NewInt32(ctx, 1); }
@@ -3179,6 +3230,7 @@ const JSCFunctionListEntry kWindowFuncs[] = {
     JS_CFUNC_DEF("SetCursor", 1, window_SetCursor),
     JS_CFUNC_DEF("CreatePopupMenu", 0, window_CreatePopupMenu),
     JS_CGETSET_DEF("IsVisible", window_IsVisible, nullptr),
+    JS_CGETSET_DEF("IsFocused", window_IsFocused, nullptr),
     JS_CGETSET_DEF("IsDark", window_IsDark, nullptr),
     JS_CGETSET_DEF("IsTransparent", window_IsTransparent, nullptr),
     JS_CGETSET_DEF("InstanceType", window_InstanceType, nullptr),
@@ -3189,6 +3241,7 @@ const JSCFunctionListEntry kWindowFuncs[] = {
     JS_CGETSET_DEF("MaxHeight", window_GetInt<&JsEngine::Impl::maxH>, window_SetInt<&JsEngine::Impl::maxH>),
     JS_CGETSET_DEF("ScriptInfo", window_ScriptInfo, nullptr),
     JS_PROP_STRING_DEF("Parent", "foo_js_panel", 0),
+    JS_PROP_BOOL_DEF("IsUnload", false, JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE),
     JS_CGETSET_DEF("Name", window_Name, nullptr),
     JS_CFUNC_DEF("DefineScript", 2, window_DefineScript),
     JS_CFUNC_DEF("DefinePanel", 2, window_DefineScript),
@@ -3724,7 +3777,15 @@ JSValue native_missing(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
     if (!e->recordMissing || e->missing.size() >= 100 || std::find(e->missing.begin(), e->missing.end(), name) != e->missing.end())
         return JS_UNDEFINED;
     e->missing.push_back(name);
-    e->host.missing_api(name);
+    e->unreported.push_back(name);
+    return JS_UNDEFINED;
+}
+
+JSValue native_defined(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+    JsEngine::Impl* e = I(ctx);
+    const std::string name = arg_str(ctx, argc, argv, 0) + "." + arg_str(ctx, argc, argv, 1);
+    std::erase(e->missing, name);
+    std::erase(e->unreported, name);
     return JS_UNDEFINED;
 }
 
@@ -3756,6 +3817,7 @@ const JSCFunctionListEntry kNativeFuncs[] = {
     JS_CFUNC_DEF("tooltip", 3, native_tooltip),
     JS_CFUNC_DEF("proto", 1, native_proto),
     JS_CFUNC_DEF("missing", 2, native_missing),
+    JS_CFUNC_DEF("defined", 2, native_defined),
     JS_CFUNC_DEF("jsp3Path", 0, native_jsp3Path),
     JS_CFUNC_DEF("pushClip", 5, native_pushClip),
     JS_CFUNC_DEF("popClip", 1, native_popClip),
@@ -4704,6 +4766,7 @@ const char* const kPrelude = R"JS(
                         return true;
                     }
                 }
+                if (typeof key === 'string' && /^[A-Z]/.test(key) && !(key in target)) native.defined(label, key);
                 return Reflect.set(target, key, value, receiver);
             },
         }));
@@ -5433,7 +5496,14 @@ JsEngine::Impl::Impl(JsHost& hst, int budget) : host(hst), budgetMs(budget) {
 }
 
 JsEngine::Impl::~Impl() {
-    if (error.empty()) call("on_script_unload", 0, nullptr);
+    if (error.empty()) {
+        JSValue global = JS_GetGlobalObject(ctx);
+        JSValue window = JS_GetPropertyStr(ctx, global, "window");
+        if (JS_IsObject(window)) JS_SetPropertyStr(ctx, window, "IsUnload", JS_TRUE);
+        JS_FreeValue(ctx, window);
+        JS_FreeValue(ctx, global);
+        call("on_script_unload", 0, nullptr);
+    }
     *alive = false;
     flush_properties();
     JS_FreeValue(ctx, props);
@@ -5483,6 +5553,26 @@ void JsEngine::Impl::drain_jobs() {
     }
     flush_properties();
     run_deferred();
+    report_missing();
+}
+
+void JsEngine::Impl::report_missing() {
+    if (running != runningBase || unreported.empty()) return;
+    JSValue global = JS_GetGlobalObject(ctx);
+    for (const std::string& name : std::exchange(unreported, {})) {
+        const size_t dot = name.find('.');
+        JSValue owner = JS_GetPropertyStr(ctx, global, name.substr(0, dot).c_str());
+        bool present = false;
+        if (JS_IsObject(owner)) {
+            JSAtom key = JS_NewAtom(ctx, name.c_str() + dot + 1);
+            present = JS_HasProperty(ctx, owner, key) > 0;
+            JS_FreeAtom(ctx, key);
+        }
+        JS_FreeValue(ctx, owner);
+        if (present) std::erase(missing, name);
+        else host.missing_api(name);
+    }
+    JS_FreeValue(ctx, global);
 }
 
 void JsEngine::Impl::run_deferred() {
@@ -5961,13 +6051,15 @@ bool JsEngine::load(const std::string& source, const std::string& path) {
 bool JsEngine::failed() const { return !m->error.empty(); }
 const std::string& JsEngine::error() const { return m->error; }
 
+ErrorReport JsEngine::error_report(const std::string& mainFile) const {
+    const ErrorLocation at = error_location(m->error, mainFile, m->files);
+    return ErrorReport{ at.file, at.line, m->error, m->missing };
+}
+
 void JsEngine::paint(Canvas& canvas) {
     const Rect all{ 0, 0, canvas.width(), canvas.height() };
     if (failed()) {
-        canvas.fill_rect(all, kErrorBackground);
-        canvas.set_font(font_spec("Segoe UI", 13, 0));
-        canvas.draw_text("JS Panel: script error (click to edit the script at this line)\n\n" + m->error, Rect{ 8, 8, all.w - 16, all.h - 16 },
-                         pui::gfx::kWordWrap, kErrorText);
+        paint_error(canvas, error_report(m->files.empty() ? std::string() : m->files.front()), ErrorAction::None);
         return;
     }
     if (!m->host.paint_backdrop(canvas)) canvas.fill_rect(all, kBackground);

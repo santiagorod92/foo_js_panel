@@ -97,6 +97,11 @@ const Patch kGeorgia[] = {
     { "scripts/base/gr-helpers.js", R"PATCH(pathWithoutDisk.split('\\').map(part => part)PATCH", R"PATCH(pathWithoutDisk.split(/[\\/]/).map(part => part)PATCH" },
 };
 
+const Patch kRegorxxx[] = {
+    { "helpers/helpers_xxx_prototypes_smp.js", "const hostMatch = target === window.Parent;",
+      "const hostMatch = target === window.Parent || (window.Parent === 'foo_js_panel' && target === 'foo_spider_monkey_panel');" },
+};
+
 struct Theme {
     const char* folder;
     const Patch* begin;
@@ -106,6 +111,7 @@ struct Theme {
 const Theme kThemes[] = {
     { "/eole/", std::begin(kEole), std::end(kEole) },
     { "/georgia-reborn/", std::begin(kGeorgia), std::end(kGeorgia) },
+    { "/helpers/", std::begin(kRegorxxx), std::end(kRegorxxx) },
 };
 
 bool ends_with(const std::string& path, const std::string& tail) {

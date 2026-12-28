@@ -122,6 +122,7 @@ void tray_clicked(bool twice);
 void tray_chosen(const std::string& id);
 void tray_update();
 void tray_stop();
+void menus_stop();
 void show_main_window();
 void hide_main_window();
 

@@ -694,6 +694,24 @@ void flatten(const menu_tree_item::ptr& item, int level, Json& items, GfMenu& m)
     }
 }
 
+}
+
+void menus_stop() {
+    g_gfMenus.clear();
+    g_gfMenuSeq = 0;
+}
+
+namespace {
+
+class MenusQuit : public initquit {
+    void on_quit() override { menus_stop(); }
+};
+FB2K_SERVICE_FACTORY(MenusQuit);
+
+}
+
+namespace {
+
 int keep_menu(GfMenu m) {
     const int token = ++g_gfMenuSeq;
     g_gfMenus[token] = std::move(m);

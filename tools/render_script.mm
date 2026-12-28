@@ -144,6 +144,18 @@ struct StillHost : jsp::JsHost {
     void console(const std::string& text) override { std::fprintf(stderr, "%s\n", text.c_str()); }
     void reload_script() override { reloadAsked = true; }
     void missing_api(const std::string& name) override { std::fprintf(stderr, "not implemented: %s\n", name.c_str()); }
+    bool register_font(const std::string& path) override {
+        NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
+        CFErrorRef error = nullptr;
+        bool ok = url && CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess, &error);
+        if (!ok) ok = error && CFErrorGetCode(error) == kCTFontManagerErrorAlreadyRegistered;
+        if (error) CFRelease(error);
+        if (ok) {
+            for (const auto& [family, postscript] : jsp::font_aliases(jsp::read_file(path))) pui::gfx::register_font_alias(family, postscript);
+            pui::gfx::fonts_changed();
+        }
+        return ok;
+    }
     bool read_text_file(const std::string& path, std::string& out) override {
         std::error_code ec;
         if (!std::filesystem::is_regular_file(jsp::fs_path(path), ec)) return false;
@@ -291,7 +303,7 @@ int main(int argc, char** argv) {
         NSString* dir = [NSString stringWithUTF8String:(host.profile + "foo_js_panel/fonts").c_str()];
         for (NSString* f in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil]) {
             NSURL* url = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:f]];
-            if (CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess, nullptr)) std::fprintf(stderr, "font loaded: %s\n", f.UTF8String);
+            if (host.register_font(url.path.UTF8String)) std::fprintf(stderr, "font loaded: %s\n", f.UTF8String);
         }
     }
     std::unique_ptr<jsp::JsEngine> owner;

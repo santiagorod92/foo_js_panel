@@ -14,5 +14,6 @@ std::string map_chinese(const std::string& text, bool traditional);
 bool move_to_trash(const std::string& path);
 int system_metric(int index);
 bool register_font(const std::string& path);
+bool os_64bit();
 
 }

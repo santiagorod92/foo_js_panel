@@ -1,6 +1,7 @@
 #pragma once
 #include "../fb2k.h"
 #include "js_engine.h"
+#include "script_catalog.h"
 #include "waveform.h"
 #include <functional>
 #include <map>
@@ -82,6 +83,10 @@ public:
     std::string jsp3_path() override;
     std::string bundled_import(const std::string& name) override;
     void missing_api(const std::string& name) override;
+    bool register_font(const std::string& path) override;
+    void folder_size(const std::string& path, std::function<void(FolderSize)> done) override;
+    bool os_64bit() override;
+    bool focused() override { return m_focused; }
     std::string apply_source(const std::string& source);
     std::string current_source();
     std::string error() const;
@@ -323,6 +328,13 @@ private:
     std::map<std::string, titleformat_object::ptr> m_tf;
     int m_w = 0, m_h = 0;
     std::shared_ptr<abort_callback_impl> m_abort = std::make_shared<abort_callback_impl>();
+    bool m_focused = false;
+    ErrorAction m_errorHover = ErrorAction::None;
+    ErrorReport error_report() const;
+    void error_mouse(Mouse kind, int x, int y);
+    void copy_error();
+    bool m_installing = false;
+    void install_from_catalog(const CatalogEntry& e);
     now_playing_album_art_notify* m_artNotify = nullptr;
     visualisation_stream::ptr m_vis;
     struct ArtWait {

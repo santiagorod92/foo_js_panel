@@ -107,6 +107,15 @@ bool move_to_trash(const std::string& path) {
 
 bool register_font(const std::string& path) { return AddFontResourceExW(widen(path).c_str(), FR_PRIVATE, nullptr) > 0; }
 
+bool os_64bit() {
+#ifdef _WIN64
+    return true;
+#else
+    BOOL wow = FALSE;
+    return IsWow64Process(GetCurrentProcess(), &wow) && wow;
+#endif
+}
+
 bool copy_to_clipboard(const std::string& text) {
     const std::wstring w = widen(text);
     if (!OpenClipboard(nullptr)) return false;

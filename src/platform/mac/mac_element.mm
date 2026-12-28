@@ -1412,8 +1412,15 @@ std::string map_chinese(const std::string& text, bool traditional) {
 
 bool register_font(const std::string& path) {
     NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
-    return url && CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess, nullptr);
+    if (!url) return false;
+    CFErrorRef error = nullptr;
+    if (CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url, kCTFontManagerScopeProcess, &error)) return true;
+    const bool already = error && CFErrorGetCode(error) == kCTFontManagerErrorAlreadyRegistered;
+    if (error) CFRelease(error);
+    return already;
 }
+
+bool os_64bit() { return true; }
 
 std::string clipboard_text() {
     NSString* s = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
