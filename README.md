@@ -179,6 +179,19 @@ and an editor:
 - **Diagnostics:** verbose logging, *Copy Diagnostics* (with the slowest panel callbacks and Web UI
   calls), the log file and a link to report an issue.
 
+### Updates
+
+Once a day, shortly after foobar2000 starts, the component looks for new releases of Panels UI, JS
+Panel and Navidrome (the ones you have installed) and shows what changed. **Yes** downloads each
+release, checks it against the SHA-256 checksum GitHub publishes for it, and leaves it for
+foobar2000 to install at its next start; then it offers to restart foobar2000. *Don't remind me
+about these versions* skips those releases until a newer one comes out. *View › JS Panel › Check
+for updates...*, or the **Check for updates...** button in the Diagnostics tab of Preferences ›
+Display › JS Panel, checks right away, and *Check for updates automatically* in that menu turns the
+daily check off (for all three components). It works on Windows (x86, x64, ARM64) and macOS, for
+components installed from foobar2000's Components page; a development build doesn't check by
+itself.
+
 ## Works with Panels UI
 
 [Panels UI (reborn)](https://github.com/santiagorod92/foo_ui_panels) hosts a JS Panel like any

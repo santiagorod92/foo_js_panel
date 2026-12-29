@@ -8,6 +8,7 @@
 #include "panel.h"
 #include "platform.h"
 #include "../web/host.h"
+#include "update/updater.h"
 
 namespace jsp {
 
@@ -349,4 +350,16 @@ void set_verbose_logging(bool on) {
     log::note("env", std::string("verbose logging ") + (on ? "on" : "off"));
 }
 
+}
+
+const pui::update::Host& pui::update::host() {
+    static const Host h{
+        "foo_js_panel",
+        jsp::kMenuGroupGuid,
+        { 0x7718ce34, 0x6553, 0x48b5, { 0x9b, 0x34, 0xee, 0x4b, 0xae, 0xba, 0x4a, 0x21 } },
+        { 0xcd9ee40e, 0x8e14, 0x4c18, { 0xb3, 0x24, 0x2e, 0xc2, 0x9e, 0x05, 0xd4, 0x28 } },
+        nullptr,
+        [](bool warning, const std::string& m) { warning ? jsp::log::warn("update", m) : jsp::log::info("update", m); },
+    };
+    return h;
 }

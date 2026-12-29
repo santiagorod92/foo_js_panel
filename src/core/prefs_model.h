@@ -84,6 +84,7 @@ inline constexpr const char* kCopyFailed = "Couldn't copy the diagnostics to the
 inline constexpr const char* kOpenLogFolder = "Open Log Folder";
 inline constexpr const char* kShowLog = "Show Log in Finder";
 inline constexpr const char* kReportIssue = "Report an Issue...";
+inline constexpr const char* kCheckUpdates = "Check for updates...";
 inline constexpr const char* kLogFile = "Log file:";
 inline constexpr const char* kNoLog = "(not open yet)";
 inline constexpr const char* kAuthor = "Author: Santiago Rodriguez";

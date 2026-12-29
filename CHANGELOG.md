@@ -3,6 +3,16 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.24.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.23.0...v1.24.0) (2026-12-29)
+
+### Highlights
+- **Updates install themselves.** Once a day, shortly after foobar2000 starts, the component
+  looks for new releases of Panels UI, JS Panel and Navidrome (the ones you have installed),
+  shows what changed and, if you say yes, downloads them, checks their SHA-256 checksum and has
+  foobar2000 install them when it restarts, on Windows and macOS. *View › JS Panel › Check for
+  updates...*, or the button of the same name in the Diagnostics tab of Preferences › Display ›
+  JS Panel, checks right away; *Check for updates automatically* turns the daily check off.
+
 ## [1.23.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.22.0...v1.23.0) (2026-12-27)
 
 ### Highlights

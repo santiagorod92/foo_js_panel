@@ -4,6 +4,7 @@
 #include "../../core/diagnostics.h"
 #include "../../core/platform.h"
 #include "../../web/host.h"
+#include "update/updater.h"
 #include <commctrl.h>
 #include <algorithm>
 #include <functional>
@@ -54,7 +55,7 @@ enum {
     kIdTemplate = 1020, kIdBrowse, kIdInstall, kIdOpenFolder,
     kIdFile = 1030, kIdCode, kIdSave, kIdRevert,
     kIdMcpEnabled = 1035, kIdMcpEye, kIdMcpNewToken, kIdMcpClient, kIdMcpCopy,
-    kIdVerbose = 1040, kIdCopyDiag, kIdOpenLog, kIdReport,
+    kIdVerbose = 1040, kIdCopyDiag, kIdOpenLog, kIdReport, kIdCheckUpdates,
 };
 
 const wchar_t* kRootClass = L"foo_js_panel_prefs";
@@ -200,6 +201,7 @@ private:
         m_copyDiag = button(p, text::kCopyDiagnostics, kIdCopyDiag);
         m_openLog = button(p, text::kOpenLogFolder, kIdOpenLog);
         m_report = button(p, text::kReportIssue, kIdReport);
+        m_updates = button(p, text::kCheckUpdates, kIdCheckUpdates);
         m_diagStatus = label(p, "");
         m_logPath = child(p, L"STATIC", "", SS_NOPREFIX | SS_PATHELLIPSIS);
 
@@ -365,6 +367,7 @@ private:
             if (code == BN_CLICKED && !m_model.log_path().empty()) web::reveal_path(m_model.log_path());
             break;
         case kIdReport: if (code == BN_CLICKED) web::open_url(new_issue_url()); break;
+        case kIdCheckUpdates: if (code == BN_CLICKED) pui::update::check_now(true); break;
         }
     }
 
@@ -468,6 +471,8 @@ private:
             x += 148;
         }
         y += btnH + 8;
+        MoveWindow(m_updates, pad, y, 160, btnH, TRUE);
+        y += btnH + 8;
         MoveWindow(m_diagStatus, pad, y, width, rowH, TRUE);
         y += rowH + 6;
         MoveWindow(m_logPath, pad, y, width, rowH, TRUE);
@@ -543,7 +548,7 @@ private:
          m_mcpEye = nullptr, m_mcpNewToken = nullptr, m_mcpClientLabel = nullptr, m_mcpClient = nullptr, m_mcpCopy = nullptr, m_mcpPreview = nullptr,
          m_mcpMessage = nullptr, m_tooltip = nullptr;
     bool m_reveal = false;
-    HWND m_diagNote = nullptr, m_verbose = nullptr, m_verboseNote = nullptr, m_copyDiag = nullptr, m_openLog = nullptr, m_report = nullptr,
+    HWND m_diagNote = nullptr, m_verbose = nullptr, m_verboseNote = nullptr, m_copyDiag = nullptr, m_openLog = nullptr, m_report = nullptr, m_updates = nullptr,
          m_diagStatus = nullptr, m_logPath = nullptr;
     HFONT m_font = nullptr, m_monoFont = nullptr, m_iconFont = nullptr;
     const preferences_page_callback::ptr m_callback;

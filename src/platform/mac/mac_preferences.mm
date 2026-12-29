@@ -4,6 +4,7 @@
 #include "../../core/log.h"
 #include "../../core/platform.h"
 #include "../../web/host.h"
+#include "update/updater.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -231,10 +232,11 @@ NSStackView* row(NSArray<NSView*>* views) {
     NSButton* copy = [NSButton buttonWithTitle:ns(text::kCopyDiagnostics) target:self action:@selector(copyDiagnostics:)];
     NSButton* show = [NSButton buttonWithTitle:ns(text::kShowLog) target:self action:@selector(showLog:)];
     NSButton* report = [NSButton buttonWithTitle:ns(text::kReportIssue) target:self action:@selector(reportIssue:)];
+    NSButton* updates = [NSButton buttonWithTitle:ns(text::kCheckUpdates) target:self action:@selector(checkUpdates:)];
     _diagStatus = note(@"");
     _logPath = note(@"");
     _logPath.selectable = YES;
-    return column(@[ note(ns(text::kDiagNote)), _verbose, note(ns(text::kVerboseNote)), row(@[ copy, show, report ]), _diagStatus, _logPath ]);
+    return column(@[ note(ns(text::kDiagNote)), _verbose, note(ns(text::kVerboseNote)), row(@[ copy, show, report ]), updates, _diagStatus, _logPath ]);
 }
 
 - (void)refresh {
@@ -368,6 +370,7 @@ NSStackView* row(NSArray<NSView*>* views) {
 }
 
 - (void)reportIssue:(id)sender { jsp::web::open_url(jsp::new_issue_url()); }
+- (void)checkUpdates:(id)sender { pui::update::check_now(true); }
 
 @end
 

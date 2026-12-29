@@ -128,6 +128,8 @@ add_custom_command(OUTPUT "${BUNDLED_CPP}"
 list(APPEND COMP_SRC "${BUNDLED_CPP}")
 file(GLOB PUI_MCP_SRC "${PUI_SRC}/mcp/*.cpp")
 list(APPEND COMP_SRC ${PUI_MCP_SRC})
+file(GLOB PUI_UPDATE_SRC "${PUI_SRC}/update/*.cpp")
+list(APPEND COMP_SRC ${PUI_UPDATE_SRC})
 if(WIN32)
   list(APPEND COMP_SRC "${PUI_SRC}/platform/win/gdi_canvas.cpp" "${PUI_SRC}/platform/win/dark_mode.cpp")
 else()
