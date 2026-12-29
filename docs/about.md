@@ -4,34 +4,38 @@ Where the project stands, what's next, and the work it builds on.
 
 ## Roadmap
 
-1. **Phase 0 (this):** engine, panel on both platforms, first API slice, embedded in Panels UI.
-2. **Phase 1, the Spider Monkey Panel core** (in progress, ordered by what Eole uses most): done:
-   handles and lists, file info, `plman`, panel properties, `NotifyOthers`, `fb` paths, volume,
-   menu commands and queries, `utils` files, the playlist and metadb callbacks, popup menus with
-   the context and main menu managers, `utils.InputBox`, `window.SetCursor`, `on_key_up` /
-   `on_char` / `on_focus` and the middle button, off-screen images (`gdi.CreateImage`,
-   `GetGraphics`, `Resize`, `ApplyMask`, `StackBlur`, colour schemes), translucent shapes, async
-   image loading, the global timers. Done: the 23 samples Spider Monkey Panel 1.6 ships (`basic`, JS Smooth, JSPlaylist) run unchanged (`make themes-check THEMES=smp-samples`).
-3. **Phase 2, themes** (in progress): done: the `ActiveXObject` stand-ins above, and
-   `make theme-check` to run every Spider Monkey Panel panel of a Columns UI layout export in the
-   engine (with Eole's layout, 17 of its 18 panels load and paint offline; the last one needs a
-   playing track), and Eole running as a Panels UI skin. Done since: any Columns UI layout
-   imported from Panels UI's menu, Eole's patches applied in memory (no Python scripts any more,
-   see [Running the Eole theme](themes.md#running-the-eole-theme)), font substitution on macOS, a samples
-   gallery, per-panel scripts in the macOS layout, JScript Panel 3 scripts, WSH Panel Mod scripts,
-   CaTRoX imported whole (Panel Stack Splitter's splitter layout, theme fonts without installing them).
-4. **Panels UI bridge** (done: `panelsui` reads and writes Panels UI variables and runs its
-   actions, and skins send messages and variable changes to scripts).
-5. **More from foo_navidrome** (done: every track in `fb.GetLibraryItems()` and artist info with
-   v3 of its library contract, the server's search with v4).
-6. **JS drawn straight into Panels UI** (done: `panel.<name>.windowless = 1` in a skin draws the
-   panel into Panels UI's own frame, with drag and drop and the pseudo-caption).
-7. **Beyond Spider Monkey Panel** (done: waveforms read by JS Panel itself, the `jsp:ui` widgets,
-   typings and completion for writing scripts, the Waveform seekbar and Lyrics samples, package
-   `.zip` import and export, Spider Monkey Panel 1.6's dynamic main menu commands).
-8. **Web UI** (done: foo_ui_webview2's `window.fb2k` and Gatefold's `window.gf` as a user
-   interface on Windows (WebView2, x64, ARM64 and x86) and macOS, so Gatefold 1.x and 2.x run on both,
-   a template installer, and the Web Panel element for Default UI, Columns UI and Panels UI layouts).
+### Done
+
+- **Engine and panel:** scripts run in the same panel on Windows and macOS, in Default UI, Columns UI
+  and Panels UI.
+- **Spider Monkey Panel compatibility:** the 23 samples Spider Monkey Panel 1.6 ships (`basic`,
+  JS Smooth, JSPlaylist) run unchanged, and so do JScript Panel 3 and WSH Panel Mod scripts, with
+  stand-ins for the `ActiveXObject`s Windows themes create.
+- **Themes:** Eole, CaTRoX and other Columns UI layouts imported from Panels UI's menu, font
+  substitution on macOS, a samples gallery, and scripts installed straight from their authors
+  (see [Themes](themes.md)).
+- **Panels UI bridge:** scripts read and write skin variables and run skin actions, skins send
+  messages to scripts, and `panel.<name>.windowless = 1` draws a panel into Panels UI's own frame.
+- **Navidrome:** the server's library, artist info, search and lyrics, through foo_navidrome.
+- **Beyond Spider Monkey Panel:** waveforms, the `jsp:ui` widgets, ES modules, `fetch`, typings and
+  completion for writing scripts, package `.zip` import and export, and an MCP server for AI
+  assistants.
+- **Web UI:** Gatefold and foo_ui_webview2 themes as the user interface on Windows and macOS, and the
+  Web Panel element for layouts (see [Web UI](web-ui.md)).
+- **Updates:** new releases of JS Panel, Panels UI and Navidrome install from inside foobar2000.
+
+### Under consideration
+
+Ideas, in rough order, with no promised dates:
+
+1. A real-time audio API for scripts: spectrum, oscilloscope samples and channel levels, with a
+   sample that uses it.
+2. Typings with real types instead of `any`.
+3. Full-track analysis for Georgia-ReBORN's Audio Wizard (`PLR`, `PureDynamics`, `StereoWidth`,
+   waveforms), which answers 0 or nothing today.
+4. SVG and animated images in `gdi`.
+5. More `jsp:ui` widgets: a virtual list, a text field, tabs.
+6. Background workers, so heavy scripts don't hold up the interface.
 
 ## Credits
 
