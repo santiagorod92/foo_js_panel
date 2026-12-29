@@ -5,6 +5,7 @@
 #include "mcp/mcp.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <filesystem>
 
 namespace jsp {
@@ -166,6 +167,34 @@ void PrefsModel::templates_changed() {
 }
 
 std::string PrefsModel::template_folder() const { return m_b.template_root(); }
+
+std::string PrefsModel::template_preview_file(const std::string& dir) {
+    if (dir.empty()) return {};
+    std::error_code ec;
+    for (const char* name : { "preview.png", "preview.jpg", "screenshot.png", "screenshot.jpg" }) {
+        const std::filesystem::path p = fs_path(dir) / name;
+        if (std::filesystem::is_regular_file(p, ec)) return fs_utf8(p);
+    }
+    return {};
+}
+
+std::string PrefsModel::preview_cache_name(const std::string& dir) {
+    std::filesystem::path p = fs_path(dir).lexically_normal();
+    if (!p.has_filename()) p = p.parent_path();
+    std::string name = fs_utf8(p.filename());
+    for (char& c : name)
+        if (!std::isalnum((unsigned char)c) && c != '-' && c != '_') c = '_';
+    char hash[20];
+    std::snprintf(hash, sizeof hash, "%016llx", fnv1a(fs_utf8(p)));
+    return name + "-" + hash + ".png";
+}
+
+std::string PrefsModel::preview_image() const {
+    const std::string dir = !m_now.webTemplate.empty() ? m_now.webTemplate : m_templates.empty() ? std::string() : m_templates.front();
+    if (dir.empty()) return {};
+    const std::string own = template_preview_file(dir);
+    return own.empty() ? m_b.cached_preview(dir) : own;
+}
 
 std::string PrefsModel::describe(const std::string& path) const {
     const std::string profile = m_b.profile();

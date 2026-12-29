@@ -34,6 +34,10 @@ bool g_rootKnown = false;
 fb2k::objRef g_tick, g_watch;
 bool g_started = false;
 unsigned long long g_templateStamp = 0;
+constexpr int kPreviewSize = 960;
+constexpr double kPreviewDelayMs = 3000, kPreviewWaitMs = 60000;
+double g_previewAt = 0, g_previewBy = 0;
+std::string g_previewWindow;
 
 unsigned long long template_stamp() {
     const std::string root = template_root();
@@ -57,6 +61,40 @@ void watch_template() {
     if (first) return;
     log::info("web", "reloading the Web UI: a file of " + file_name(template_root()) + " changed");
     for (WebWindow* w : windows()) w->reload();
+}
+
+void schedule_preview(const std::string& window) {
+    const WebWindow* w = find_window(window);
+    if (!w || !(w->main || (w->panel && !find_window("main")))) return;
+    g_previewWindow = window;
+    g_previewAt = now_ms() + kPreviewDelayMs;
+    g_previewBy = g_previewAt + kPreviewWaitMs;
+}
+
+void save_preview() {
+    const double now = now_ms();
+    if (g_previewAt <= 0 || now < g_previewAt) return;
+    WebWindow* w = find_window(g_previewWindow);
+    const std::string root = template_root();
+    if (!w || root.empty() || !PrefsModel::template_preview_file(root).empty()) {
+        g_previewAt = 0;
+        return;
+    }
+    if ((!playback_control::get()->is_playing() && now < g_previewBy) || w->state().minimized) {
+        g_previewAt = now + 2000;
+        return;
+    }
+    g_previewAt = 0;
+    w->capture([root](std::string png) {
+        if (png.empty()) return log::info("web", "no preview of " + file_name(root) + ": the page couldn't be captured");
+        if (template_root() != root) return;
+        std::string mime;
+        const std::string image = scale_image(png, kPreviewSize, mime), path = template_preview_path(root);
+        std::error_code ec;
+        std::filesystem::create_directories(fs_path(dir_of(path)), ec);
+        if (write_file(path, image)) log::info("web", "saved the preview of " + file_name(root) + " to " + path);
+        else log::warn("web", "couldn't write " + path);
+    });
 }
 
 std::mutex g_pcmLock;
@@ -550,6 +588,10 @@ std::string template_root() {
 
 std::string chosen_template() { return script_from_stored(cfg_template.get().c_str()); }
 
+std::string template_preview_path(const std::string& dir) {
+    return join_path(join_path(join_path(profile_dir(), "foo_js_panel"), "previews"), PrefsModel::preview_cache_name(dir));
+}
+
 std::vector<std::string> installed_templates() {
     std::error_code ec;
     std::vector<std::string> found;
@@ -670,6 +712,7 @@ void note_page_wait(double ms) {
 }
 
 void page_loaded(const std::string& window) {
+    schedule_preview(window);
     PageLoad& p = page_load();
     std::lock_guard<std::mutex> lock(p.lock);
     if (!p.files) return;
@@ -857,7 +900,10 @@ void start() {
     g_rootKnown = false;
     g_hostStarted = now_ms();
     g_tick = fb2k::registerTimer(0.1, [] { playback_tick(); });
-    g_watch = fb2k::registerTimer(1.0, [] { watch_template(); });
+    g_watch = fb2k::registerTimer(1.0, [] {
+        watch_template();
+        save_preview();
+    });
     preload_navidrome_library();
     log::info("web", "host started, " + std::to_string(method_names().size()) + " methods, template " +
                          (template_root().empty() ? std::string("none") : template_root()));
@@ -868,6 +914,7 @@ void stop() {
     g_started = false;
     g_tick.release();
     g_watch.release();
+    g_previewAt = 0;
     audio_stop();
     power_stop();
     tray_stop();

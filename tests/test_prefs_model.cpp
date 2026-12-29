@@ -27,6 +27,7 @@ struct FakePrefs : PrefsBackend {
     }
     std::vector<std::string> templates() override { return installed; }
     std::string template_root() override { return root; }
+    std::string cached_preview(const std::string& dir) override { return "cache/" + PrefsModel::preview_cache_name(dir); }
     std::vector<std::pair<std::string, std::vector<std::string>>> panel_files() override { return panels; }
     std::string profile() override { return profileDir; }
     std::string mcp_url() override { return "http://127.0.0.1:41750/mcp"; }
@@ -121,6 +122,32 @@ TEST("prefs: the template list starts with Automatic and keeps a folder from els
     e.load();
     const auto nothing = e.template_labels();
     CHECK_EQ(nothing.front(), std::string(prefs_text::kNoTemplates));
+}
+
+TEST("prefs: the preview is the template's own image, else the one captured for it") {
+    const fs::path dir = fresh_dir("jsp_prefs_preview");
+    const fs::path a = dir / "a", c = dir / "my theme";
+    fs::create_directories(a);
+    fs::create_directories(c);
+    FakePrefs none;
+    PrefsModel e(none);
+    e.load();
+    CHECK(e.preview_image().empty());
+    FakePrefs b;
+    b.installed = { str(a), str(c) };
+    PrefsModel m(b);
+    m.load();
+    CHECK_EQ(m.preview_image(), "cache/" + PrefsModel::preview_cache_name(str(a)));
+    write_file(str(a / "screenshot.jpg"), "x");
+    CHECK_EQ(m.preview_image(), str(a / "screenshot.jpg"));
+    write_file(str(a / "preview.png"), "x");
+    CHECK_EQ(m.preview_image(), str(a / "preview.png"));
+    m.set_template_index(2);
+    CHECK_EQ(m.preview_image(), "cache/" + PrefsModel::preview_cache_name(str(c)));
+    CHECK_EQ(PrefsModel::preview_cache_name(str(c)).rfind("my_theme-", 0), (size_t)0);
+    CHECK_EQ(PrefsModel::preview_cache_name(str(c) + "/"), PrefsModel::preview_cache_name(str(c)));
+    CHECK(PrefsModel::preview_cache_name(str(dir / "x" / "a")) != PrefsModel::preview_cache_name(str(a)));
+    fs::remove_all(dir);
 }
 
 TEST("prefs: code files are the template's, then each panel's, without duplicates") {

@@ -49,7 +49,7 @@ NSStackView* row(NSArray<NSView*>* views) {
 
 }
 
-@interface JsPanelPrefsController : NSViewController <NSTextViewDelegate>
+@interface JsPanelPrefsController : NSViewController <NSTextViewDelegate, NSTabViewDelegate>
 @end
 
 @implementation JsPanelPrefsController {
@@ -58,6 +58,8 @@ NSStackView* row(NSArray<NSView*>* views) {
     NSButton* _scaleDpi;
     NSButton* _navidrome;
     NSPopUpButton* _templatePopup;
+    NSImageView* _preview;
+    NSTextField* _previewNote;
     NSPopUpButton* _filePopup;
     NSTextView* _codeView;
     NSTextField* _codeStatus;
@@ -86,6 +88,7 @@ NSStackView* row(NSArray<NSView*>* views) {
         item.view = pages[i];
         [tabs addTabViewItem:item];
     }
+    tabs.delegate = self;
     NSTextField* credit = [NSTextField labelWithString:[NSString stringWithFormat:@"%@\n%@", ns(text::kAuthor), ns(text::kSourceUrl)]];
     credit.textColor = NSColor.tertiaryLabelColor;
     credit.font = [NSFont systemFontOfSize:10];
@@ -123,8 +126,26 @@ NSStackView* row(NSArray<NSView*>* views) {
     NSButton* other = [NSButton buttonWithTitle:ns(text::kBrowse) target:self action:@selector(chooseTemplate:)];
     NSButton* install = [NSButton buttonWithTitle:ns(text::kInstall) target:self action:@selector(installTemplate:)];
     NSButton* open = [NSButton buttonWithTitle:ns(text::kOpenFolder) target:self action:@selector(openTemplateFolder:)];
+    _preview = [NSImageView imageViewWithImage:[NSImage new]];
+    _preview.imageScaling = NSImageScaleProportionallyUpOrDown;
+    _preview.wantsLayer = YES;
+    _preview.layer.backgroundColor = [NSColor colorWithWhite:0.12 alpha:1].CGColor;
+    [_preview.widthAnchor constraintEqualToConstant:400].active = YES;
+    [_preview.heightAnchor constraintEqualToConstant:250].active = YES;
+    _previewNote = note(ns(text::kNoPreview));
     return column(@[ row(@[ [NSTextField labelWithString:ns(text::kTemplate)], _templatePopup ]), row(@[ other, install, open ]),
-                     note(ns(text::kTemplateNote)) ]);
+                     note(ns(text::kTemplateNote)), _preview, _previewNote ]);
+}
+
+- (void)refreshPreview {
+    const std::string path = _model->preview_image();
+    NSImage* image = path.empty() ? nil : [[NSImage alloc] initWithContentsOfFile:ns(path)];
+    _preview.image = image ?: [NSImage new];
+    _previewNote.hidden = image != nil;
+}
+
+- (void)tabView:(NSTabView*)tabs didSelectTabViewItem:(NSTabViewItem*)item {
+    if ([item.identifier isEqual:@1]) [self refreshPreview];
 }
 
 - (NSView*)codeTab {
@@ -246,6 +267,7 @@ NSStackView* row(NSArray<NSView*>* views) {
     _navidrome.state = s.navidromeLibrary ? NSControlStateValueOn : NSControlStateValueOff;
     _verbose.state = s.verbose ? NSControlStateValueOn : NSControlStateValueOff;
     fill_popup(_templatePopup, _model->template_labels(), _model->template_index());
+    [self refreshPreview];
     const std::string log = _model->log_path();
     _logPath.stringValue = ns(std::string(text::kLogFile) + " " + (log.empty() ? text::kNoLog : log));
     [self refreshCode];

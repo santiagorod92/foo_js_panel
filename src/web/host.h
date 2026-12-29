@@ -59,6 +59,7 @@ std::string profile_dir();
 std::string templates_dir();
 std::string template_root();
 std::string chosen_template();
+std::string template_preview_path(const std::string& dir);
 std::vector<std::string> installed_templates();
 std::vector<std::string> reload_windows_for(const std::string& path);
 void set_template(const std::string& dir);

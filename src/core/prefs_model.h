@@ -28,6 +28,7 @@ struct PrefsBackend {
     virtual std::vector<std::string> templates() = 0;
     virtual std::string template_root() = 0;
     virtual std::vector<std::pair<std::string, std::vector<std::string>>> panel_files() = 0;
+    virtual std::string cached_preview(const std::string& templateDir) { (void)templateDir; return {}; }
     virtual std::string profile() = 0;
     virtual bool read(const std::string& path, std::string& bytes) = 0;
     virtual bool write(const std::string& path, const std::string& bytes) = 0;
@@ -55,6 +56,7 @@ inline constexpr const char* kNoTemplates = "(no template installed)";
 inline constexpr const char* kBrowse = "Other folder...";
 inline constexpr const char* kInstall = "Install from .zip...";
 inline constexpr const char* kOpenFolder = "Open Folder";
+inline constexpr const char* kNoPreview = "No preview yet: a template gets one the first time it is shown.";
 inline constexpr const char* kFile = "File:";
 inline constexpr const char* kNoFiles = "No files to edit: install a Web UI template or add a JS Panel to the layout.";
 inline constexpr const char* kSave = "Save";
@@ -121,6 +123,7 @@ public:
     void set_template_index(int i);
     void templates_changed();
     std::string template_folder() const;
+    std::string preview_image() const;
 
     void refresh_files();
     const std::vector<CodeFile>& files() const { return m_files; }
@@ -140,6 +143,8 @@ public:
 
     static std::vector<std::string> template_files(const std::string& root);
     static bool is_text_file(const std::string& name);
+    static std::string template_preview_file(const std::string& dir);
+    static std::string preview_cache_name(const std::string& dir);
 
 private:
     struct Doc {

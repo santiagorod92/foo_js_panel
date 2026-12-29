@@ -9,7 +9,9 @@ foo_ui_webview2 themes are templates. The page talks to foobar2000 through `wind
 - Each template is a folder in `webview-ui` inside the foobar2000 profile folder, with
   `index.html` directly inside (`webview-ui/my-player/index.html`).
 - **Preferences › Display › JS Panel › Web UI** picks which one the Web UI loads, installs one from
-  its `.zip`, or opens its folder.
+  its `.zip`, or opens its folder. It shows a picture of the template: a `preview.png`, `preview.jpg`,
+  `screenshot.png` or `screenshot.jpg` next to `index.html`, or, without one, a capture of the page
+  taken a few seconds after it loads (once something plays, or after a minute).
 - **Preferences › Display**: choose **Web UI (JS Panel)** as the user interface and restart
   foobar2000 to use it.
 - **Preferences › Display › JS Panel › Code** edits the template's files. **Save** reloads the page

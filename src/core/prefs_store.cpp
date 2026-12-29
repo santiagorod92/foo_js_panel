@@ -35,6 +35,11 @@ public:
 
     std::vector<std::string> templates() override { return web::installed_templates(); }
     std::string template_root() override { return web::template_root(); }
+    std::string cached_preview(const std::string& templateDir) override {
+        const std::string path = web::template_preview_path(templateDir);
+        std::error_code ec;
+        return std::filesystem::is_regular_file(fs_path(path), ec) ? path : std::string();
+    }
 
     std::vector<std::pair<std::string, std::vector<std::string>>> panel_files() override {
         std::vector<std::pair<std::string, std::vector<std::string>>> out;

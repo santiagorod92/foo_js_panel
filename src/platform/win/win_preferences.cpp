@@ -1,5 +1,6 @@
 #include "win_sdk.h"
 #include "platform/win/dark_mode.h"
+#include "platform/win/gdi_canvas.h"
 #include "../../core/prefs_store.h"
 #include "../../core/diagnostics.h"
 #include "../../core/platform.h"
@@ -52,7 +53,7 @@ void check(HWND b, bool on) { SendMessageW(b, BM_SETCHECK, on ? BST_CHECKED : BS
 enum {
     kIdTab = 1001,
     kIdHotReload = 1010, kIdScaleDpi, kIdNavidrome,
-    kIdTemplate = 1020, kIdBrowse, kIdInstall, kIdOpenFolder,
+    kIdTemplate = 1020, kIdBrowse, kIdInstall, kIdOpenFolder, kIdPreview,
     kIdFile = 1030, kIdCode, kIdSave, kIdRevert,
     kIdMcpEnabled = 1035, kIdMcpEye, kIdMcpNewToken, kIdMcpClient, kIdMcpCopy,
     kIdVerbose = 1040, kIdCopyDiag, kIdOpenLog, kIdReport, kIdCheckUpdates,
@@ -161,6 +162,7 @@ private:
         m_install = button(p, text::kInstall, kIdInstall);
         m_openFolder = button(p, text::kOpenFolder, kIdOpenFolder);
         m_templateNote = label(p, text::kTemplateNote);
+        m_preview = child(p, L"STATIC", "", SS_OWNERDRAW, kIdPreview);
 
         p = m_pages[2];
         m_fileLabel = label(p, text::kFile);
@@ -219,11 +221,42 @@ private:
         check(m_navidrome, s.navidromeLibrary);
         check(m_verbose, s.verbose);
         fill_combo(m_template, m_model.template_labels(), m_model.template_index());
+        refresh_preview();
         const std::string log = m_model.log_path();
         set_text(m_logPath, std::string(text::kLogFile) + " " + (log.empty() ? text::kNoLog : log));
         refresh_code();
         refresh_mcp();
         m_updating = was;
+    }
+
+    void refresh_preview() {
+        const std::string path = m_model.preview_image();
+        m_previewImage = path.empty() ? nullptr : pui::gfx::decode_image_file(path);
+        InvalidateRect(m_preview, nullptr, TRUE);
+    }
+
+    void draw_preview(const DRAWITEMSTRUCT* di) {
+        namespace gfx = pui::gfx;
+        const RECT& r = di->rcItem;
+        const int w = r.right - r.left, h = r.bottom - r.top;
+        if (w <= 0 || h <= 0) return;
+        {
+            gfx::GdiCanvas gdi(di->hDC, w, h);
+            gfx::Canvas& cv = gdi;
+            cv.fill_rect(gfx::Rect{ 0, 0, w, h }, gfx::Color(32, 32, 32));
+            if (m_previewImage && m_previewImage->width() > 0 && m_previewImage->height() > 0) {
+                const double s = std::min((double)w / m_previewImage->width(), (double)h / m_previewImage->height());
+                const float dw = (float)(m_previewImage->width() * s), dh = (float)(m_previewImage->height() * s);
+                cv.draw_image(*m_previewImage, gfx::RectF{ (w - dw) / 2, (h - dh) / 2, dw, dh }, gfx::RectF{});
+            } else {
+                gfx::FontSpec f;
+                f.face = "Segoe UI";
+                f.size = 9;
+                cv.set_font(f);
+                cv.draw_text(text::kNoPreview, gfx::Rect{ 8, std::max(0, h / 2 - 16), w - 16, h - std::max(0, h / 2 - 16) }, gfx::kAlignCenter | gfx::kWordWrap, gfx::Color(170, 170, 170));
+            }
+        }
+        FrameRect(di->hDC, &r, (HBRUSH)GetStockObject(GRAY_BRUSH));
     }
 
     void refresh_mcp() {
@@ -296,6 +329,7 @@ private:
         case kIdTemplate:
             if (code == CBN_SELCHANGE) {
                 m_model.set_template_index((int)SendMessageW(m_template, CB_GETCURSEL, 0, 0));
+                refresh_preview();
                 changed();
             }
             break;
@@ -421,6 +455,8 @@ private:
         }
         y += btnH + 12;
         place_note(m_templateNote, pad, y, width);
+        const int imageH = std::max(0, std::min({ (int)rc.bottom - y - pad, 300, width * 5 / 8 }));
+        MoveWindow(m_preview, pad, y, imageH * 8 / 5, imageH, TRUE);
 
         y = pad;
         MoveWindow(m_fileLabel, pad, y + 4, 40, rowH, TRUE);
@@ -515,7 +551,14 @@ private:
             if (self && reinterpret_cast<NMHDR*>(lp)->idFrom == kIdTab && reinterpret_cast<NMHDR*>(lp)->code == TCN_SELCHANGE) {
                 const int sel = TabCtrl_GetCurSel(self->m_tab);
                 for (int i = 0; i < kPages; ++i) ShowWindow(self->m_pages[i], i == sel ? SW_SHOW : SW_HIDE);
+                if (sel == 1) self->refresh_preview();
                 return 0;
+            }
+            break;
+        case WM_DRAWITEM:
+            if (self && wp == kIdPreview) {
+                self->draw_preview(reinterpret_cast<const DRAWITEMSTRUCT*>(lp));
+                return TRUE;
             }
             break;
         case WM_COMMAND:
@@ -542,7 +585,9 @@ private:
     HWND m_wnd = nullptr, m_tab = nullptr, m_credit = nullptr;
     HWND m_pages[kPages] = {};
     HWND m_hotReload = nullptr, m_hotReloadNote = nullptr, m_scaleDpi = nullptr, m_scaleDpiNote = nullptr, m_navidrome = nullptr, m_navidromeNote = nullptr;
-    HWND m_templateLabel = nullptr, m_template = nullptr, m_browse = nullptr, m_install = nullptr, m_openFolder = nullptr, m_templateNote = nullptr;
+    HWND m_templateLabel = nullptr, m_template = nullptr, m_browse = nullptr, m_install = nullptr, m_openFolder = nullptr, m_templateNote = nullptr,
+         m_preview = nullptr;
+    pui::gfx::ImagePtr m_previewImage;
     HWND m_fileLabel = nullptr, m_file = nullptr, m_code = nullptr, m_save = nullptr, m_revert = nullptr, m_codeStatus = nullptr, m_codeNote = nullptr;
     HWND m_mcpEnabled = nullptr, m_mcpNote = nullptr, m_mcpStatusLabel = nullptr, m_mcpStatus = nullptr, m_mcpTokenLabel = nullptr, m_mcpToken = nullptr,
          m_mcpEye = nullptr, m_mcpNewToken = nullptr, m_mcpClientLabel = nullptr, m_mcpClient = nullptr, m_mcpCopy = nullptr, m_mcpPreview = nullptr,

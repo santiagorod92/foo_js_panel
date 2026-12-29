@@ -3,6 +3,21 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.25.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.24.0...v1.25.0) (2026-12-29)
+
+### Added
+- Preferences › Display › JS Panel › Web UI shows a picture of the chosen template: the template's
+  own `preview.png` (or `screenshot.png`, `.jpg` too), or a capture taken the first time it is shown.
+
+### Fixed
+- The Web UI no longer reloads the page each time WebView2 restarts its graphics process: the page
+  keeps its state, and a load in progress isn't cut off.
+- The notice shown when the WebView2 Runtime is missing is larger and centred.
+- On Linux with Wine, the Web UI starts in a few seconds instead of staying dark while WebView2
+  restarts its graphics process, and the page can use the graphics card.
+- On Linux with Wine, the progress bar no longer jumps back and forth and rows no longer flicker.
+- On Linux with Wine, the mouse pointer goes back to normal after it crosses a window edge.
+
 ## [1.24.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.23.0...v1.24.0) (2026-12-29)
 
 ### Highlights

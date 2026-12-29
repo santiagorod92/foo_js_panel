@@ -91,7 +91,9 @@ and an editor:
 - **General:** reload scripts when their files change, scale scripts with the display DPI, Navidrome
   tracks in the library.
 - **Web UI:** the template the Web UI loads (automatic = the first one installed), another folder,
-  installing one from its `.zip`, and opening its folder.
+  installing one from its `.zip`, and opening its folder. Below them, a preview of the template: its
+  own `preview.png` (or `screenshot.png`, `.jpg` too), else a capture JS Panel takes the first time
+  the template is shown.
 - **Code:** edits the Web UI template's text files (HTML, CSS, JavaScript, JSON…) and every open
   panel's script with the files it `include`s or imports, so a theme can be changed without leaving
   foobar2000, also in the Web UI, where right-clicking belongs to the page. **Save** (⌘S on macOS;
