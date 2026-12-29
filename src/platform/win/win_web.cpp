@@ -11,6 +11,7 @@
 #include <wrl/event.h>
 
 #include "../../core/log.h"
+#include "../../core/platform.h"
 #include "../../core/windowless.h"
 #include "../../web/host.h"
 
@@ -72,6 +73,11 @@ void register_class() {
     RegisterClassExW(&wc);
 }
 
+bool on_wine() {
+    static const bool wine = !jsp::ui::wine_version().empty();
+    return wine;
+}
+
 double dpi_scale(HWND h) { return GetDpiForWindow(h) / 96.0; }
 
 std::wstring page_url(const std::string& page) {
@@ -87,6 +93,7 @@ void with_env(std::function<void()> fn) {
     if (g_envStarted) return;
     g_envStarted = true;
     auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+    if (on_wine()) options->put_AdditionalBrowserArguments(L"--in-process-gpu --ui-disable-partial-swap");
     ComPtr<ICoreWebView2EnvironmentOptions4> o4;
     if (SUCCEEDED(options.As(&o4))) {
         const wchar_t* origins[] = { L"webui://app", L"https://foo-ui-webview2.local" };
@@ -268,7 +275,10 @@ public:
         view->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>([this](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* a) -> HRESULT {
             COREWEBVIEW2_PROCESS_FAILED_KIND kind;
             a->get_ProcessFailedKind(&kind);
-            jsp::log::warn("web", "the page's WebView2 process ended (" + std::to_string((int)kind) + "); reloading");
+            const bool recovers = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED ||
+                                  kind == COREWEBVIEW2_PROCESS_FAILED_KIND_SANDBOX_HELPER_PROCESS_EXITED;
+            jsp::log::warn("web", "the page's WebView2 process ended (" + std::to_string((int)kind) + (recovers ? "); WebView2 restarts it" : "); reloading"));
+            if (recovers) return S_OK;
             if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
                 controller.Reset();
                 view.Reset();
@@ -622,6 +632,7 @@ int frame_y(HWND h) {
 }
 
 constexpr UINT kTrayMessage = WM_APP + 0x42;
+constexpr UINT_PTR kCursorTimer = 0x43;
 constexpr UINT kThumbButtons = 7;
 UINT g_taskbarCreated = 0, g_buttonCreated = 0;
 HWND g_trayOwner = nullptr;
@@ -764,6 +775,19 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return p.y < r.top + frame_y(hwnd) ? HTTOP : HTCLIENT;
         }
         break;
+    case WM_NCMOUSEMOVE:
+        if (on_wine()) SetTimer(hwnd, kCursorTimer, 50, nullptr);
+        break;
+    case WM_TIMER:
+        if (wp == kCursorTimer) {
+            POINT p;
+            if (GetCursorPos(&p) && SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)) == HTCLIENT) {
+                KillTimer(hwnd, kCursorTimer);
+                SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+            }
+            return 0;
+        }
+        break;
     case WM_SIZE:
         if (w) {
             w->fit();
@@ -817,8 +841,15 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             GetClientRect(hwnd, &r);
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, RGB(230, 230, 230));
-            DrawTextW(dc, L"The Web UI needs the Microsoft Edge WebView2 Runtime.\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and restart foobar2000.", -1, &r,
-                      DT_CENTER | DT_VCENTER | DT_WORDBREAK);
+            const wchar_t* missing = L"The Web UI needs the Microsoft Edge WebView2 Runtime.\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703 and restart foobar2000.";
+            HFONT font = CreateFontW(-(int)(20 * dpi_scale(hwnd)), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+            HGDIOBJ old = SelectObject(dc, font);
+            RECT size = r;
+            DrawTextW(dc, missing, -1, &size, DT_CENTER | DT_WORDBREAK | DT_CALCRECT);
+            r.top = std::max(r.top, (r.bottom - (size.bottom - size.top)) / 2);
+            DrawTextW(dc, missing, -1, &r, DT_CENTER | DT_WORDBREAK);
+            SelectObject(dc, old);
+            DeleteObject(font);
             EndPaint(hwnd, &ps);
             return 0;
         }

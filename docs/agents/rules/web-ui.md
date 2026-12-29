@@ -110,3 +110,7 @@ paths:
   The page skips six tracks every 1.5 s through Null Output, asking for each waveform as Gatefold does; the script prints
   the per-track timings and fails when the host logs `waveform decoding, N at once` with N > 1. A locked terminal-mac
   session hides the window and WebKit then pauses the page's timers, so `ui-test.sh mac-vm` refuses to start on one.
+- Wine only (`on_wine()` in `win_web.cpp`): `--in-process-gpu`, since WebView2's GPU process crashes six times at
+  start, and `--ui-disable-partial-swap`, since Wine's swap chain alternates with a stale buffer (flicker; a full
+  redraw such as Gatefold's snow hides it). `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` never reached the browser there:
+  try flags with `put_AdditionalBrowserArguments`.
