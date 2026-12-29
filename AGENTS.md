@@ -123,7 +123,7 @@ anything repo-specific stays in the repo's own sections.
   4. `git grep` every repo for every symbol the diff touches.
   5. Copy the changed files into the siblings.
   6. Build every leg of every repo and run every test suite.
-  7. Update the version in "In use" above (all copies), in each README's development table and in
+  7. Update the version in "In use" above (all copies), in each repo's `docs/development.md` table and in
      the CI `ref:` of every repo (Renovate's PR does the `ref:`).
 - **Sync history:**
   - 2026-09-16: C++20 is required. pfc now redirects to `shared.dll` through
@@ -141,6 +141,13 @@ anything repo-specific stays in the repo's own sections.
   `--arch x86,x86_64,aarch64`), static `/MT` CRT, x64 + x86. Release builds also include ARM64EC:
   foo_ui_panels and foo_js_panel build it with clang-cl, foo_navidrome with MSBuild in CI. macOS ships as a
   universal bundle, and the x86_64 slice must stay (the VM guest is Intel).
+- **Dev setup:** `mise run setup` = `make setup` = `scripts/dev-setup.sh` (same file in every repo,
+  per-repo flags in the Makefile's `setup`: `--siblings`, `--wtl`, `--xcode`), then `make hooks`.
+  `mise.toml` pins cmake, ninja, python and, on Linux only, xwin (no macOS asset: Homebrew there).
+  LLVM comes from Homebrew/pacman/apt/dnf (no mise backend for clang-cl). It lays out what the
+  build scripts already look for: xwin splat in `~/.local/share/xwin/sdk`, the SDK at the CI tag
+  in `~/.local/share/foo_navidrome-sdk` (macOS) or the sibling layout (Linux). A new build
+  dependency is added there in the same change.
 - **macOS CI runner:** the release-path mac jobs (foo_js_panel/foo_ui_panels `build-mac` on push +
   `release-mac`, foo_navidrome's `build-mac`) run on the owner's MacBook, labels `[self-hosted, macOS,
   ARM64, mac-local]`: hosted macOS arm64 runners often went unassigned for 15 min and got cancelled.
@@ -207,7 +214,11 @@ anything repo-specific stays in the repo's own sections.
   as it's made, a commit is blocked until the git hooks are in). `make conventions-check` runs it
   all; CI's `conventions.yml` runs it on every push and PR without the sibling checks. Shared
   files changed in one repo fail the others' pre-push until they get the same change.
-- **README:** every user-visible change updates the README in the same change.
+- **README and docs:** the README keeps only what a new user needs (what it is, install, first
+  steps, links); everything else lives in `docs/`. Every user-visible change updates the README or
+  the `docs/` guide that covers it in the same change. The MCP servers embed some `docs/` files
+  (JS Panel: `api.md`, `web-ui.md`; Panels UI: `skin-configuration.md`, `features.md`,
+  `js-panel-and-navidrome.md`), so renaming one means changing its `CMakeLists.txt` entry.
 - **Make targets:** a command run more than once, or with easy-to-forget flags, becomes a
   `make` target.
 - **Code graph:** `make graph` builds `graphify-out/` (gitignored) with graphify's tree-sitter pass

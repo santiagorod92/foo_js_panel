@@ -15,7 +15,7 @@ paths:
   127.0.0.1 only, port 41750 or the next nine. `src/mcp/mcp_tools.cpp` is the fb2k glue: the tools run on the
   main thread (`mcp::on_thread` over `fb2k::inMainThread`, a 30 s wait that gives up when foobar2000 quits), off by default
   (`cfg_var.6D3B1F84-…`), token in `cfg_var.0E8C4A17-…`, menu *View › JS Panel › MCP server*.
-  `get_api_reference` serves the README's "What's implemented" section (embedded as `bundled_js("readme")`)
+  `get_api_reference` serves `docs/api.md` (embedded as `bundled_js("api")`; the Web UI reference is `docs/web-ui.md`, `bundled_js("webui")`)
   and `api_typings()`, so the docs never drift. `screenshot_panel` paints through `pixels_canvas` and
   `img::encode_png` (miniz). `set_panel_script` refuses a syntax error and keeps the first original in
   `backups/`. The file tools are rooted at the profile and the folders of the open panels' source files;

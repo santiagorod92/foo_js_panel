@@ -3,7 +3,7 @@
 A JS Panel runs one JavaScript file. The script draws the panel, reacts to the mouse and the
 keyboard, and follows playback, all through the same API as Spider Monkey Panel, so its scripts,
 samples and tutorials work here too. The full list of objects and functions is the README's
-[What's implemented](../README.md#whats-implemented).
+[What's implemented](api.md#whats-implemented).
 
 ## How a script works
 

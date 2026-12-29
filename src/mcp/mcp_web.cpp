@@ -55,13 +55,6 @@ Json describe(WebWindow* w) {
         .set("focused", s.focused);
 }
 
-std::string section(const std::string& doc, const std::string& heading) {
-    const std::size_t start = doc.find(heading);
-    if (start == std::string::npos) return {};
-    const std::size_t end = doc.find("\n## ", start + 4);
-    return doc.substr(start, end == std::string::npos ? std::string::npos : end - start);
-}
-
 using Finish = std::function<void(mcp::Result)>;
 using Start = std::function<void(const Json&, Finish)>;
 
@@ -117,7 +110,7 @@ std::string after_write(const std::string& path) {
 
 std::string reference() {
     web::register_all();
-    std::string out = section(std::string(bundled_js("readme")), "## Web UI");
+    std::string out(bundled_js("webui"));
     out += "\n\n## Web UI methods\n\nwindow.fb2k.invoke(name, params) (foo_ui_webview2 templates) and window.gf.call(name, params) for the gf/ ones (Gatefold 2.x templates):\n";
     for (const std::string& m : web::method_names())
         if (m.rfind("__", 0) != 0) out += m + "\n";

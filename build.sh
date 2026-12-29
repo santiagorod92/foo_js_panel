@@ -11,8 +11,7 @@ Cross-builds foo_js_panel.dll (Windows) on Linux or macOS with clang-cl + lld-li
   XWIN=/path        xwin splat (default: see scripts/toolchain.sh)
   PANELS_UI_SRC=/path  foo_ui_panels' src/ (default: ../foo_ui_panels/src)
   The WebView2 SDK is fetched by scripts/webview2-sdk.sh (pinned NuGet package) into SDK_ROOT.
-Prereqs: clang-cl, lld-link, cmake, ninja (macOS: brew install llvm lld cmake ninja xwin), and
-  cargo install xwin && xwin --accept-license --arch x86,x86_64,aarch64 splat --output ~/.xwin
+Prereqs: clang-cl, lld-link, cmake, ninja and the xwin splat (README: One-time setup)
 USAGE
 }
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac

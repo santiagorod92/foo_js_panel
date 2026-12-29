@@ -113,7 +113,8 @@ set(BUNDLED_JS
   "docs/Flags.js=${CMAKE_SOURCE_DIR}/third_party/smp_docs/Flags.js"
   "docs/Helpers.js=${CMAKE_SOURCE_DIR}/third_party/smp_docs/Helpers.js"
   "docs/Codepages.js=${CMAKE_SOURCE_DIR}/third_party/smp_docs/Codepages.js"
-  "readme=${CMAKE_SOURCE_DIR}/README.md")
+  "api=${CMAKE_SOURCE_DIR}/docs/api.md"
+  "webui=${CMAKE_SOURCE_DIR}/docs/web-ui.md")
 set(BUNDLED_DEPS "")
 foreach(entry IN LISTS BUNDLED_JS)
   string(REGEX REPLACE "^[^=]*=" "" path "${entry}")

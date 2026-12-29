@@ -137,13 +137,7 @@ std::string panel_report(Panel* p, unsigned long long& seen) {
     return out;
 }
 
-std::string api_guide() {
-    const std::string readme(bundled_js("readme"));
-    const std::size_t start = readme.find("## What's implemented");
-    if (start == std::string::npos) return readme;
-    const std::size_t end = readme.find("\n## ", start + 4);
-    return readme.substr(start, end == std::string::npos ? std::string::npos : end - start);
-}
+std::string api_guide() { return std::string(bundled_js("api")); }
 
 const std::string& cached_typings() {
     static const std::string t = api_typings();
@@ -206,7 +200,7 @@ std::vector<mcp::Tool> tools() {
                       return text(out.dump());
                   } });
     t.push_back({ "get_api_reference",
-                  "JS Panel's API. topic 'guide': every object, callback and member with its arguments and behaviour (the README's reference). topic 'typings': a TypeScript declaration of every name the engine has. topic 'web': the Web UI (templates, window.fb2k / window.gf) and every method it answers. Without a topic, guide and typings.",
+                  "JS Panel's API. topic 'guide': every object, callback and member with its arguments and behaviour (docs/api.md). topic 'typings': a TypeScript declaration of every name the engine has. topic 'web': the Web UI (templates, window.fb2k / window.gf) and every method it answers. Without a topic, guide and typings.",
                   schema({ { "topic", Json::object().set("type", "string").set("enum", Json::array().push("guide").push("typings").push("web")) } }),
                   [](const Json& args) {
                       const std::string& topic = args["topic"].as_string();
