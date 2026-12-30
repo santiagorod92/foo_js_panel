@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 usage() {
   cat <<'USAGE'
-Usage: scripts/run-unit-tests.sh [host|win|win11-arm]
+Usage: scripts/run-unit-tests.sh [host|win|win11-arm|wine]
 Builds and runs the unit tests (tests/*.cpp over the SDK-free src/core sources + QuickJS).
   host       (default) native compiler ($CXX_HOST, default clang++; C with $CC_HOST, default clang)
              with ASan/UBSan on our code: Linux, macOS
   win        clang-cl + xwin, run under wine (Linux)
   win11-arm  clang-cl + xwin on a Mac, run in the Windows 11 ARM VM
              (../foo_navidrome/scripts/win11-arm.sh, override with WIN11_ARM)
+  wine       clang-cl + xwin, run under Linux Wine in foo_navidrome's container
+             (../foo_navidrome/scripts/wine-linux.sh, override with WINE_LINUX)
 The Windows modes run the _WIN32 branches (fs_util.h's wide-path file access) that the host
 build never compiles; foo_ui_panels' src/core/skin_templates.cpp is copied next to the exe as
 pui-src/ (a test runs the JS of its JS Panel template). QuickJS is built without sanitizers (third-party code).
@@ -71,6 +73,12 @@ case "$MODE" in
     "$vm" push "$stage/pui-src" AppData/Local/Temp
     rm -rf "$stage"
     "$vm" run "$exe"
+    ;;
+  wine)
+    vm="${WINE_LINUX:-$(cd .. && pwd)/foo_navidrome/scripts/wine-linux.sh}"
+    [ -x "$vm" ] || { echo "no $vm (clone foo_navidrome next to this repo, or set WINE_LINUX)" >&2; exit 1; }
+    exe="$(WIN_PUI_DIR="Z:$PANELS_UI_SRC" win_build)"
+    "$vm" exec wine "$PWD/$exe"
     ;;
   *) usage; exit 2 ;;
 esac

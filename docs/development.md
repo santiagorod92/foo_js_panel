@@ -56,4 +56,6 @@ make mac-vm-httpcache  # a repeated fetch is answered from JS Panel's HTTP cache
 make mac-vm-windowless / make win11-arm-windowless ARCH=arm64ec   # a windowless JS Panel drawn by Panels UI, clicked and typed into
 make mac-jsp3 / make win11-arm-jsp3 ARCH=arm64ec   # a JScript Panel 3 style script, with a screenshot in the VM
 make mac-wsh / make win11-arm-wsh ARCH=arm64ec     # a WSH Panel Mod style script, with a screenshot in the VM
+make wine && make wine-provision   # once: foo_navidrome's Linux Wine container (Arch, wine-staging, the AUR foobar2000; colima + Rosetta on a Mac, x64 only)
+make wine-ui-smoke                 # a scenario there (also webui, webui-gf, webpanel, menus, wheel, ...); make wine-test runs the unit tests there
 ```

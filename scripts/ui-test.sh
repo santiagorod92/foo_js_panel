@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 usage() {
   cat <<'USAGE'
-Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|editor-error|httpcache|windowless|catrox|textdisplay|features|mcp|webui|webui-gf|webpanel; win11-arm: webui|webui-gf|webpanel too)
+Usage: scripts/ui-test.sh <mac|mac-vm|win11-arm|wine> smoke|dragdrop|jsp3|wsh|reload|import|editor|windowless|textdisplay|features|mcp (mac-vm: smoke|jsp3|wsh|reload|editor|editor-error|httpcache|windowless|catrox|textdisplay|features|mcp|webui|webui-gf|webpanel; win11-arm: webui|webui-gf|webpanel too)
        scripts/ui-test.sh win11-arm catrox
        scripts/ui-test.sh win11-arm menus|images|wheel|editor
+wine runs the win11-arm scenarios (x64) in foobar2000 under Linux Wine, in foo_navidrome's
+scripts/wine-linux.sh container (Arch, wine-staging, the AUR foobar2000, WebView2 158): the
+same steps, input through xdotool on its Xvfb screen, the Web UI's port reached directly.
 Runs tests/scripts/smoke.js in a real foobar2000, hosted by Panels UI through the
 tests/skins/panels-ui-embed skin, and asserts on foo_js_panel.log: the session banner, the
 script loading (include + titleformat), on_size, two paints (the second after the interval timer
@@ -100,7 +103,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PLATFORM="$1"
 SCENARIO="${2:-smoke}"
-case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|mac-vm:editor-error|mac-vm:httpcache|mac:webui|mac-vm:webui|win11-arm:webui|mac:webui-gf|mac-vm:webui-gf|win11-arm:webui-gf|mac-vm:navidrome|win11-arm:navidrome|mac:webpanel|mac-vm:webpanel|win11-arm:webpanel|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
+case "$PLATFORM:$SCENARIO" in mac-vm:import|mac-vm:dragdrop) usage >&2; exit 2 ;; mac-vm:catrox|win11-arm:catrox|wine:catrox|mac-vm:editor-error|mac-vm:httpcache|mac:webui|mac-vm:webui|win11-arm:webui|wine:webui|mac:webui-gf|mac-vm:webui-gf|win11-arm:webui-gf|wine:webui-gf|mac-vm:navidrome|win11-arm:navidrome|wine:navidrome|mac:webpanel|mac-vm:webpanel|win11-arm:webpanel|wine:webpanel|*:smoke|*:dragdrop|*:jsp3|*:wsh|*:reload|*:import|*:menus|*:audio|*:textdisplay|*:features|*:mcp|mac:layout|mac-vm:layout|win11-arm:images|win11-arm:wheel|wine:images|wine:wheel|wine:menus|*:editor|*:windowless) ;; *) usage >&2; exit 2 ;; esac
 SHOTS="$REPO/build/ui-test"
 mkdir -p "$SHOTS"
 if [ "$SCENARIO" = navidrome ]; then
@@ -138,6 +141,8 @@ SKIN=panels-ui-embed
 [ "$SCENARIO" = webpanel ] && SKIN=panels-ui-webpanel
 [ "$SCENARIO" = dragdrop ] && [ "${WINDOWLESS:-0}" = 1 ] && SKIN=panels-ui-dragdrop-windowless
 [ "$SCENARIO" = wheel ] && [ "${WINDOWLESS:-0}" = 1 ] && SKIN=panels-ui-windowless
+SEGOE=true
+[ "$PLATFORM" = wine ] && SEGOE=false
 EXPECT=('foo_js_panel .* QuickJS' 'smoke: loaded, include ok' 'smoke: size ' 'smoke: paint .* ticks=0'
         'smoke: timeout ok' 'smoke: timer ok' 'smoke: paint .* ticks=3' 'smoke: navidrome available='
         'smoke: properties runs=[0-9]+' 'smoke: paths profile=true foobar=true version=[0-9]' 'smoke: menu Playback/Stop=true nope=false'
@@ -145,7 +150,7 @@ EXPECT=('foo_js_panel .* QuickJS' 'smoke: loaded, include ok' 'smoke: size ' 'sm
         'smoke: state outputs=[1-9][0-9]* active=1 dsp=[0-9]+ rg=true lock=AddItems\+RenamePlaylist/foo_js_panel unlocked=0 charset=0 map=AB' 'smoke: state-cb top=(true|false)'
         'smoke: script command run=true' 'smoke: main menu 2' 'smoke: tooltip smoke tooltip [0-9]+' 'smoke: zh simp=true trad=true sel=number scrollbar=true' 'smoke: recycle gone=true'
         'smoke: theme dui=ff[0-9a-f]{6},ff[0-9a-f]{6} cui=ff[0-9a-f]{6} font=Courier New 17 style=1 playlists=Courier New console-own=true sys=ff[0-9a-f]{6}'
-        'smoke: fonts segoe=true semibold=true nope=false'
+        "smoke: fonts segoe=$SEGOE semibold=$SEGOE nope=false fallback=true"
         'smoke: ini write=true read=[0-9]+,js panel missing=def package=null' 'smoke: queue found=true contents=[1-9][0-9]* removed=true'
         'smoke: queue-cb origin=0' 'smoke: add-locations items=1' 'smoke: module answer=42' 'smoke: fetch TypeError'
         'smoke: skin variable jsp.smoke=[0-9]+' 'smoke: skin message smoke-skin n=1 from=[0-9]+'
@@ -652,11 +657,21 @@ win11_arm_restore() {
 
 win11_arm_smoke() {
   local arch="${ARCH:-arm64ec}" dll log sql
+  [ "$PLATFORM" = wine ] && arch=x64
+  VM_TAG="win11-arm-$arch"; [ "$PLATFORM" = wine ] && VM_TAG=wine
   [ -x "$VM" ] || fail "no $VM (clone foo_navidrome next to this repo, or set WIN11_ARM)"
   case "$arch" in x64) dll="$REPO/build/foo_js_panel.dll" ;; *) dll="$REPO/build-$arch/foo_js_panel.dll" ;; esac
   [ -f "$dll" ] || fail "no $dll (WIN_ARCH=$arch ./build.sh)"
-  local skins
-  if [ "$arch" = x86 ]; then
+  local skins profile_push=''
+  if [ "$PLATFORM" = wine ]; then
+    profile_push='Z:/home/tester/.foobar2000/profile'
+    skins="$profile_push/foo_ui_panels-skins"
+    skins_win='Z:\home\tester\.foobar2000\profile\foo_ui_panels-skins'
+    crashes_win='Z:\home\tester\.foobar2000\profile\crash reports'
+    profile_win='Z:\home\tester\.foobar2000\profile'
+    VM_DIRS=("$profile_win\\foo_ui_panels-skins\\$SKIN")
+  elif [ "$arch" = x86 ]; then
+    profile_push='C:/fb2k-x86/profile'
     export FB2K_ARCH=x86
     skins='C:/fb2k-x86/profile/foo_ui_panels-skins'
     skins_win='C:\fb2k-x86\profile\foo_ui_panels-skins'
@@ -672,6 +687,15 @@ win11_arm_smoke() {
     VM_DIRS=('%APPDATA%\foobar2000-v2\user-components-arm64ec\foo_js_panel' "%APPDATA%\\foobar2000-v2\\foo_ui_panels-skins\\$SKIN")
   fi
   VM_DIRS+=('%LOCALAPPDATA%\Temp\jsp-scripts')
+  vm_tunnel() {
+    VM_PORT="$2"
+    [ "$PLATFORM" = wine ] && return 0
+    ssh -p "${WIN11_SSH_PORT:-2223}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ExitOnForwardFailure=yes -o LogLevel=ERROR \
+      -N -L "$1:127.0.0.1:$2" tester@127.0.0.1 &
+    VM_TUNNEL=$!
+    VM_PORT="$1"
+    sleep 3
+  }
   vm_crashes() { "$VM" ssh "dir /b \"$crashes_win\\*.txt\"" 2>/dev/null | tr -d '\r' | grep -c . || true; }
   local crashes_before; crashes_before="$(vm_crashes)"
   VM_STAGE="$(mktemp -d)"
@@ -727,6 +751,7 @@ win11_arm_smoke() {
   if [ "$SCENARIO" = navidrome ]; then
     local nd_dir='%APPDATA%\foobar2000-v2\user-components-arm64ec\foo_navidrome' nd_alt='%APPDATA%\foobar2000-v2\user-components-x64\foo_navidrome'
     [ "$arch" = x86 ] && nd_dir='C:\fb2k-x86\profile\user-components\foo_navidrome' && nd_alt="$nd_dir"
+    [ "$PLATFORM" = wine ] && nd_dir="$profile_win\\user-components-x64\\foo_navidrome" && nd_alt="$nd_dir"
     "$vm" ssh "if exist \"$nd_dir\\foo_navidrome.dll\" (echo yes) else if exist \"$nd_alt\\foo_navidrome.dll\" (echo yes)" 2>/dev/null | grep -q yes || fail "foo_navidrome isn't installed in the guest's foobar2000 ($nd_dir)"
     VM_ND_RESTORE="$ND_DELETE_SQL $("$vm" cfg "$ND_SAVE_SQL" 2>/dev/null | tr -d '\r' | grep -E '^insert' | tr '\n' ' ')"
     VM_ND_SAVED=1
@@ -736,7 +761,7 @@ win11_arm_smoke() {
   fi
   if [ "$SCENARIO" = webui ] || [ "$SCENARIO" = webui-gf ] || [ "$SCENARIO" = webpanel ] || [ "$SCENARIO" = navidrome ]; then
     local webui_dest='AppData/Roaming/foobar2000-v2/webview-ui' template_win='C:\Users\tester\AppData\Roaming\foobar2000-v2\webview-ui\jsp-webui-test'
-    [ "$arch" = x86 ] && webui_dest='C:/fb2k-x86/profile/webview-ui' && template_win='C:\fb2k-x86\profile\webview-ui\jsp-webui-test'
+    [ -n "$profile_push" ] && webui_dest="$profile_push/webview-ui" && template_win="$profile_win\\webview-ui\\jsp-webui-test"
     VM_PREV_MODULE="$("$vm" cfg "select hex(value) from configBlobs where name='$WIN_UI_MODULE'" 2>/dev/null | tail -1 | tr -d '\r')"
     VM_PREV_TEMPLATE="$("$vm" cfg "select value from configStrings where name='$WEB_TEMPLATE'" 2>/dev/null | tail -1 | tr -d '\r')"
     VM_WEB_SAVED=1
@@ -770,6 +795,7 @@ win11_arm_smoke() {
   "$vm" deploy "$dll" >/dev/null
   local logcmd='type "%APPDATA%\foobar2000-v2\foo_js_panel.log"'
   [ "$arch" = x86 ] && logcmd='type C:\fb2k-x86\profile\foo_js_panel.log'
+  [ "$PLATFORM" = wine ] && logcmd="type \"$profile_win\\foo_js_panel.log\""
   vm_log() { "$vm" ssh "$logcmd" 2>/dev/null | awk '/==== foo_js_panel session/{b=""} {b=b $0 "\n"} END{printf "%s", b}'; }
   wait_log() {
     for _ in $(seq 1 "${2:-45}"); do
@@ -783,12 +809,12 @@ win11_arm_smoke() {
     EXPECT=("${MENUS_EXPECT[@]}")
     wait_log 'menus: showing' || fail "the popup menu never opened"
     sleep 2
-    "$vm" shot "$SHOTS/win11-arm-$arch-menu.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-menu.png"
+    "$vm" shot "$SHOTS/$VM_TAG-menu.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-menu.png"
     "$vm" move 85 50 >/dev/null
     "$vm" click >/dev/null
     wait_log 'inputbox: showing' || fail "the input box never opened"
     sleep 2
-    "$vm" shot "$SHOTS/win11-arm-$arch-inputbox.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-inputbox.png"
+    "$vm" shot "$SHOTS/$VM_TAG-inputbox.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-inputbox.png"
     "$vm" key h i ret >/dev/null
     wait_log 'inputbox: (value|cancelled)' || true
     "$vm" click >/dev/null
@@ -797,11 +823,11 @@ win11_arm_smoke() {
     wait_log 'menus: key_up' || true
     wait_log 'picker: showing' || true
     sleep 2
-    "$vm" shot "$SHOTS/win11-arm-$arch-picker.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-picker.png"
+    "$vm" shot "$SHOTS/$VM_TAG-picker.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-picker.png"
     "$vm" key esc >/dev/null
     wait_log 'properties: showing' || true
     sleep 2
-    "$vm" shot "$SHOTS/win11-arm-$arch-properties.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-properties.png"
+    "$vm" shot "$SHOTS/$VM_TAG-properties.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-properties.png"
     "$vm" key esc >/dev/null
   elif [ "$SCENARIO" = mcp ]; then
     EXPECT=("${MCP_EXPECT[@]}")
@@ -809,12 +835,10 @@ win11_arm_smoke() {
     local port lport=41799
     port="$(grep -aoE 'server listening on http://127[.]0[.]0[.]1:[0-9]+' <<<"$log" | tail -1 | sed 's/.*://')"
     [ -n "$port" ] || fail "the MCP server didn't start"
-    ssh -p "${WIN11_SSH_PORT:-2223}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ExitOnForwardFailure=yes -o LogLevel=ERROR \
-      -N -L "$lport:127.0.0.1:$port" tester@127.0.0.1 &
-    VM_TUNNEL=$!
-    sleep 3
+    vm_tunnel "$lport" "$port"
+    lport="$VM_PORT"
     say "mcp-check through the tunnel to the guest's port $port"
-    "$REPO/scripts/mcp-check.sh" "http://127.0.0.1:$lport/mcp" "$MCP_TEST_TOKEN" "$SHOTS/win11-arm-$arch-mcp-panel.png" 'C:\Users\tester\AppData\Local\Temp\jsp-scripts\mcp.js' || fail "mcp-check failed"
+    "$REPO/scripts/mcp-check.sh" "http://127.0.0.1:$lport/mcp" "$MCP_TEST_TOKEN" "$SHOTS/$VM_TAG-mcp-panel.png" 'C:\Users\tester\AppData\Local\Temp\jsp-scripts\mcp.js' || fail "mcp-check failed"
     kill "$VM_TUNNEL" 2>/dev/null; VM_TUNNEL=""
     "$vm" ssh "del /q \"$profile_win\\foo_js_panel\\backups\\mcp.js.*.orig\"" >/dev/null 2>&1 || true
     log="$(vm_log)"
@@ -823,15 +847,13 @@ win11_arm_smoke() {
       EXPECT=("${WEBUI_EXPECT[@]/platform=macos html=platform-mac/platform=windows html=platform-windows}")
       wait_log 'webui: done' || fail "the test page never finished (a new UI module dialog waiting in the guest?)"
       local port lport=41799 index='C:\Users\tester\AppData\Roaming\foobar2000-v2\webview-ui\jsp-webui-test\index.html'
-      [ "$arch" = x86 ] && index='C:\fb2k-x86\profile\webview-ui\jsp-webui-test\index.html'
+      [ -n "$profile_push" ] && index="$profile_win\\webview-ui\\jsp-webui-test\\index.html"
       port="$(grep -aoE 'server listening on http://127[.]0[.]0[.]1:[0-9]+' <<<"$log" | tail -1 | sed 's/.*://')"
       [ -n "$port" ] || fail "the MCP server didn't start"
-      ssh -p "${WIN11_SSH_PORT:-2223}" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ExitOnForwardFailure=yes -o LogLevel=ERROR \
-        -N -L "$lport:127.0.0.1:$port" tester@127.0.0.1 &
-      VM_TUNNEL=$!
-      sleep 3
+      vm_tunnel "$lport" "$port"
+      lport="$VM_PORT"
       say "mcp-check (Web UI tools) through the tunnel to the guest's port $port"
-      MCP_CHECK_WEB=1 "$REPO/scripts/mcp-check.sh" "http://127.0.0.1:$lport/mcp" "$MCP_TEST_TOKEN" "$SHOTS/win11-arm-$arch-webui-mcp.png" "$index" || fail "mcp-check failed"
+      MCP_CHECK_WEB=1 "$REPO/scripts/mcp-check.sh" "http://127.0.0.1:$lport/mcp" "$MCP_TEST_TOKEN" "$SHOTS/$VM_TAG-webui-mcp.png" "$index" || fail "mcp-check failed"
       kill "$VM_TUNNEL" 2>/dev/null; VM_TUNNEL=""
       "$vm" ssh "del /q \"$profile_win\\foo_js_panel\\backups\\index.html.*.orig\"" >/dev/null 2>&1 || true
       say "page screenshot from MCP: $SHOTS/win11-arm-$arch-webui-mcp.png"
@@ -840,19 +862,19 @@ win11_arm_smoke() {
       EXPECT=("${WEBUIGF_EXPECT[@]}")
       wait_log 'webui-gf: rolled back' || fail "the test page never finished (a new UI module dialog waiting in the guest?)"
     fi
-    "$vm" shot "$SHOTS/win11-arm-$arch-$SCENARIO.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-$SCENARIO.png"
+    "$vm" shot "$SHOTS/$VM_TAG-$SCENARIO.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-$SCENARIO.png"
   elif [ "$SCENARIO" = navidrome ]; then
     EXPECT=("${NAVIDROME_EXPECT[@]}")
     wait_log 'navidrome: done' 300 || fail "the test page never finished"
-    "$vm" shot "$SHOTS/win11-arm-$arch-navidrome.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-navidrome.png"
+    "$vm" shot "$SHOTS/$VM_TAG-navidrome.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-navidrome.png"
   elif [ "$SCENARIO" = webpanel ]; then
     EXPECT=("${WEBPANEL_EXPECT[@]/html=platform-mac/html=platform-windows}")
     wait_log 'webpanel: mode' || fail "the Web Panel never reported"
     sleep 2
-    "$vm" ssh "powershell -NoProfile -Command \"Add-Content -Path '$template_win\\index.html' -Value '<!-- touched -->'\"" >/dev/null
+    "$vm" ssh "echo ^<!-- touched --^>>> \"$template_win\\index.html\"" >/dev/null
     wait_log 'reloading the Web UI' || fail "the Web Panel wasn't reloaded after its template changed"
     sleep 2
-    "$vm" shot "$SHOTS/win11-arm-$arch-webpanel.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-webpanel.png"
+    "$vm" shot "$SHOTS/$VM_TAG-webpanel.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-webpanel.png"
   elif [ "$SCENARIO" = audio ]; then
     EXPECT=("${AUDIO_EXPECT[@]}")
     wait_log 'audio: level' || true
@@ -861,15 +883,15 @@ win11_arm_smoke() {
     EXPECTED_ERRORS='editor[.]js'
     wait_log 'SyntaxError' || true
     sleep 2
-    "$vm" shot "$SHOTS/win11-arm-$arch-editor-error.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-editor-error.png"
+    "$vm" shot "$SHOTS/$VM_TAG-editor-error.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-editor-error.png"
     "$vm" tap '50%,40%;wait,2500' >/dev/null
-    "$vm" shot "$SHOTS/win11-arm-$arch-editor.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-editor.png"
+    "$vm" shot "$SHOTS/$VM_TAG-editor.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-editor.png"
     EXPECT+=('editor: .*editor[.]js at line 3' 'console: window[.]ID = [0-9]+')
     "$vm" key f6 w i n d o w dot shift-i shift-d ret >/dev/null
     "$vm" key shift-semicolon w a t c h spc w i n d o w dot shift-w i d t h ret >/dev/null
     sleep 1.5
     wait_log 'console: window' || true
-    "$vm" shot "$SHOTS/win11-arm-$arch-editor-console.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-editor-console.png"
+    "$vm" shot "$SHOTS/$VM_TAG-editor-console.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-editor-console.png"
     "$vm" key esc >/dev/null
   elif [ "$SCENARIO" = import ] || [ "$SCENARIO" = catrox ]; then
     if [ "$SCENARIO" = catrox ]; then
@@ -880,7 +902,7 @@ win11_arm_smoke() {
       wait_log 'titlebar[.]js' || true
     fi
     sleep 4
-    "$vm" shot "$SHOTS/win11-arm-$arch-$SCENARIO.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-$SCENARIO.png"
+    "$vm" shot "$SHOTS/$VM_TAG-$SCENARIO.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-$SCENARIO.png"
     local now d; now="$("$vm" ssh "dir /b \"$skins_win\"" 2>/dev/null | tr -d '\r')"
     while IFS= read -r d; do
       [ -n "$d" ] && ! grep -qxF "$d" <<<"$VM_SKINS_BEFORE" && VM_DIRS+=("$skins_win\\$d")
@@ -889,7 +911,8 @@ win11_arm_smoke() {
     EXPECT=("${RELOAD_EXPECT[@]}")
     wait_log 'reload: generation 1' || fail "the script never loaded"
     sleep 2
-    "$vm" ssh "powershell -NoProfile -Command \"\$f = \$env:LOCALAPPDATA + '\\Temp\\jsp-scripts\\reload.js'; (Get-Content \$f) -replace 'generation = 1','generation = 2' | Set-Content \$f\"" >/dev/null
+    sed -i '' 's/generation = 1/generation = 2/' "$stage/jsp-scripts/reload.js"
+    "$vm" push "$stage/jsp-scripts" AppData/Local/Temp >/dev/null
     wait_log 'reload: generation 2' || true
   elif [ "$SCENARIO" = windowless ]; then
     EXPECT=("${WINDOWLESS_EXPECT[@]}" 'windowless: menu open at [0-9]+,[0-9]+' 'windowless: menu id=1' 'windowless: caption moved' 'windowless: restored true')
@@ -897,9 +920,9 @@ win11_arm_smoke() {
     sleep 2
     "$vm" tap '50%,50%;wait,800;key,65;wait,800' >/dev/null
     wait_log 'windowless: key' || true
-    "$vm" shot "$SHOTS/win11-arm-$arch-windowless.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-windowless.png"
+    "$vm" shot "$SHOTS/$VM_TAG-windowless.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-windowless.png"
     "$vm" tap '60%,60%,right;wait,800' >/dev/null
-    "$vm" shot "$SHOTS/win11-arm-$arch-windowless-menu.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-windowless-menu.png"
+    "$vm" shot "$SHOTS/$VM_TAG-windowless-menu.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-windowless-menu.png"
     "$vm" tap 'key,40;key,13' >/dev/null
     wait_log 'windowless: caption at' || true
     local cap; cap="$(grep -aoE 'windowless: caption at [0-9]+,[0-9]+' <<<"$log" | tail -1 | awk '{print $4}' || true)"
@@ -908,32 +931,32 @@ win11_arm_smoke() {
   elif [ "$SCENARIO" = jsp3 ]; then
     EXPECT=("${JSP3_EXPECT[@]}")
     wait_log 'jsp3: paint' || true
-    "$vm" shot "$SHOTS/win11-arm-$arch-jsp3.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-jsp3.png"
+    "$vm" shot "$SHOTS/$VM_TAG-jsp3.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-jsp3.png"
   elif [ "$SCENARIO" = textdisplay ]; then
     EXPECT=("${TEXTDISPLAY_EXPECT[@]}")
     wait_log 'textdisplay: scrolled' || true
-    "$vm" shot "$SHOTS/win11-arm-$arch-textdisplay.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-textdisplay.png"
+    "$vm" shot "$SHOTS/$VM_TAG-textdisplay.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-textdisplay.png"
   elif [ "$SCENARIO" = features ]; then
     EXPECT=("${FEATURES_EXPECT[@]}")
     wait_log 'features: typings' || true
     wait_log 'features: waveform' || true
-    "$vm" shot "$SHOTS/win11-arm-$arch-features.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-features.png"
+    "$vm" shot "$SHOTS/$VM_TAG-features.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-features.png"
   elif [ "$SCENARIO" = wsh ]; then
     EXPECT=("${WSH_EXPECT[@]}")
     wait_log 'wsh: timer' || true
-    "$vm" shot "$SHOTS/win11-arm-$arch-wsh.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-wsh.png"
+    "$vm" shot "$SHOTS/$VM_TAG-wsh.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-wsh.png"
   elif [ "$SCENARIO" = dragdrop ]; then
     EXPECT=("${DRAGDROP_EXPECT[@]}" 'dragdrop: source effect=1')
     wait_log 'dragdrop: ready target' || fail "the panels never loaded"
     sleep 2
     "$vm" tap "drag,50%,45%,50%,85%" >/dev/null
     wait_log 'dragdrop: added' || true
-    "$vm" shot "$SHOTS/win11-arm-$arch-dragdrop.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-dragdrop.png"
+    "$vm" shot "$SHOTS/$VM_TAG-dragdrop.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-dragdrop.png"
   elif [ "$SCENARIO" = images ]; then
     EXPECT=('foo_js_panel .* QuickJS' 'images: built art=' 'images: painted')
     wait_log 'images: painted' || true
     sleep 2
-    "$vm" shot "$SHOTS/win11-arm-$arch-images.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-images.png"
+    "$vm" shot "$SHOTS/$VM_TAG-images.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-images.png"
   elif [ "$SCENARIO" = wheel ]; then
     EXPECT=('foo_js_panel .* QuickJS' 'wheel: ready' 'wheel: step -1 total -1$' 'wheel: step -1 total -2$' 'wheel: step 1 total -1$')
     wait_log 'wheel: ready' || fail "the wheel script never loaded"
@@ -943,12 +966,13 @@ win11_arm_smoke() {
     if grep -aq 'wheel: step 0 ' <<<"$log"; then fail "on_mouse_wheel got a 0 step"; fi
   else
     wait_log 'smoke: paint .* ticks=3' || true
-    "$vm" shot "$SHOTS/win11-arm-$arch.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch.png"
+    "$vm" shot "$SHOTS/$VM_TAG.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG.png"
     "$vm" tap 'hover,50%,50%;wait,1500' >/dev/null
     EXPECT+=('smoke: hover after dialog')
-    "$vm" shot "$SHOTS/win11-arm-$arch-tooltip.png" >/dev/null 2>&1 && say "screenshot $SHOTS/win11-arm-$arch-tooltip.png"
+    "$vm" shot "$SHOTS/$VM_TAG-tooltip.png" >/dev/null 2>&1 && say "screenshot $SHOTS/$VM_TAG-tooltip.png"
   fi
-  for _ in $(seq 1 8); do
+  local tries=8; [ "$PLATFORM" = wine ] && tries=30
+  for _ in $(seq 1 "$tries"); do
     all_seen "$log" && break
     sleep 2
     log="$(vm_log)"
@@ -959,7 +983,7 @@ win11_arm_smoke() {
   local failed=0
   [ "$SCENARIO" = navidrome ] && { nd_report "$log" || failed=1; }
   check_log "$log" || failed=1
-  [ "$failed" = 0 ] || fail "win11-arm $arch $SCENARIO failed"
+  [ "$failed" = 0 ] || fail "$VM_TAG $SCENARIO failed"
   "$vm" fb2k stop >/dev/null 2>&1 || true
   sleep 3
   [ "$(vm_crashes)" = "$crashes_before" ] || fail "foobar2000 wrote a crash report ($crashes_win)"
@@ -968,6 +992,7 @@ win11_arm_smoke() {
 case "$PLATFORM" in
   mac|mac-vm) mac_smoke ;;
   win11-arm) win11_arm_smoke ;;
+  wine) VM="${WINE_LINUX:-$REPO/../foo_navidrome/scripts/wine-linux.sh}"; win11_arm_smoke ;;
   *) usage >&2; exit 2 ;;
 esac
 say "$PLATFORM $SCENARIO: ok"

@@ -114,7 +114,13 @@ const uiFont = window.GetFontDUI(0);
 console.log('smoke: theme dui=' + hex(window.GetColourDUI(0)) + ',' + hex(window.GetColourDUI(1)) + ' cui=' + hex(window.GetColourCUI(4)) +
             ' font=' + uiFont.Name + ' ' + uiFont.Size + ' style=' + uiFont.Style + ' playlists=' + window.GetFontDUI(3).Name +
             ' console-own=' + (window.GetFontDUI(5).Name !== uiFont.Name) + ' sys=' + hex(utils.GetSysColour(5)));
-console.log('smoke: fonts segoe=' + utils.CheckFont('Segoe UI') + ' semibold=' + utils.CheckFont('Segoe UI Semibold') + ' nope=' + utils.CheckFont('Nope Font Xyz'));
+const fontImg = gdi.CreateImage(8, 8);
+const fg = fontImg.GetGraphics();
+const sample = 'Fallback 0123 WMmw';
+const fallback = fg.CalcTextWidth(sample, gdi.Font('Nope Font Xyz', 20)) === fg.CalcTextWidth(sample, gdi.Font('', 20));
+fontImg.ReleaseGraphics(fg);
+console.log('smoke: fonts segoe=' + utils.CheckFont('Segoe UI') + ' semibold=' + utils.CheckFont('Segoe UI Semibold') + ' nope=' + utils.CheckFont('Nope Font Xyz') +
+            ' fallback=' + fallback);
 const ini = fb.ProfilePath + 'foo_js_panel/smoke-' + window.ID + '.ini';
 const iniOk = utils.WriteINI(ini, 'Smoke', 'Run', String(runs)) && utils.WriteINI(ini, 'Smoke', 'name', 'js panel');
 console.log('smoke: ini write=' + iniOk + ' read=' + utils.ReadINI(ini, 'smoke', 'RUN') + ',' + utils.ReadINI(ini, 'Smoke', 'Name') +

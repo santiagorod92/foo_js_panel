@@ -1,5 +1,5 @@
 .PHONY: help setup hooks conventions-check graph build build-arm64ec build-x86 build-all deploy launch run kill clean check-portable test win-test \
-	mac-build mac-local mac-smoke mac-demo mac-restore render theme-check themes-check jsp3-check mac-shot mac-click ui-smoke win11-arm win11-arm-deploy win11-arm-test win11-arm-smoke win11-arm-menus win11-arm-images win11-arm-wheel win11-arm-audio mac-vm-audio win11-arm-dragdrop win11-arm-dragdrop-windowless mac-dragdrop win11-arm-jsp3 mac-jsp3 win11-arm-wsh mac-wsh mac-vm-wsh win11-arm-reload mac-reload win11-arm-editor mac-import win11-arm-import mac-vm mac-vm-smoke mac-vm-jsp3 mac-vm-reload mac-vm-menus mac-vm-layout mac-vm-webui mac-vm-webui-gf mac-vm-webpanel win11-arm-webui win11-arm-webui-gf mac-vm-navidrome win11-arm-navidrome win11-arm-webpanel mac-vm-editor mac-windowless mac-vm-windowless mac-vm-catrox win11-arm-catrox win11-arm-windowless mac-vm-textdisplay win11-arm-textdisplay mac-vm-features win11-arm-features mac-mcp mac-vm-mcp win11-arm-mcp
+	mac-build mac-local mac-smoke mac-demo mac-restore render theme-check themes-check jsp3-check mac-shot mac-click ui-smoke win11-arm win11-arm-deploy win11-arm-test wine wine-test win11-arm-smoke win11-arm-menus win11-arm-images win11-arm-wheel win11-arm-audio mac-vm-audio win11-arm-dragdrop win11-arm-dragdrop-windowless mac-dragdrop win11-arm-jsp3 mac-jsp3 win11-arm-wsh mac-wsh mac-vm-wsh win11-arm-reload mac-reload win11-arm-editor mac-import win11-arm-import mac-vm mac-vm-smoke mac-vm-jsp3 mac-vm-reload mac-vm-menus mac-vm-layout mac-vm-webui mac-vm-webui-gf mac-vm-webpanel win11-arm-webui win11-arm-webui-gf mac-vm-navidrome win11-arm-navidrome win11-arm-webpanel mac-vm-editor mac-windowless mac-vm-windowless mac-vm-catrox win11-arm-catrox win11-arm-windowless mac-vm-textdisplay win11-arm-textdisplay mac-vm-features win11-arm-features mac-mcp mac-vm-mcp win11-arm-mcp
 
 help:
 	@echo "foo_js_panel — make targets"
@@ -63,6 +63,12 @@ help:
 	@echo "  win11-arm-wheel   build ARCH=..., then touchpad-sized wheel events on a panel in the guest (on_mouse_wheel)"
 	@echo "  win11-arm-test    unit tests built for Windows, run in the guest"
 	@echo "  win11-arm-<cmd>   any win11-arm.sh command: -up, -down, -status, -shot, -ssh, -fb2k ARGS=start, -fb2k ARGS='log 60 ERROR', ..."
+	@echo ""
+	@echo "  Linux Wine in a container (../foo_navidrome/scripts/wine-linux.sh: Arch, wine-staging, the AUR foobar2000; colima + Rosetta on a Mac):"
+	@echo "  wine              start the container and open its screen (VNC=0: no Screen Sharing); wine-provision once after the first"
+	@echo "  wine-ui-<scenario>   build x64, then scripts/ui-test.sh wine <scenario>: smoke, webui, webui-gf, webpanel, menus, wheel, ..."
+	@echo "  wine-test         unit tests built for Windows, run under Wine in the container"
+	@echo "  wine-<cmd>        any wine-linux.sh command: -provision, -down, -status, -shot, -ssh ARGS='dir', -fb2k ARGS='log 60 ERROR', ..."
 
 build:
 	./build.sh
@@ -386,3 +392,18 @@ win11-arm-test:
 
 win11-arm-%:
 	COMPONENT=foo_js_panel $(WIN11_ARM) $* $(ARGS)
+
+WINE_LINUX ?= $(abspath ../foo_navidrome/scripts/wine-linux.sh)
+
+wine:
+	$(WINE_LINUX) up
+	@if [ "$(VNC)" != 0 ]; then $(WINE_LINUX) open; fi
+
+wine-test:
+	WINE_LINUX=$(WINE_LINUX) ./scripts/run-unit-tests.sh wine
+
+wine-ui-%: build
+	WINE_LINUX=$(WINE_LINUX) ./scripts/ui-test.sh wine $*
+
+wine-%:
+	COMPONENT=foo_js_panel $(WINE_LINUX) $* $(ARGS)

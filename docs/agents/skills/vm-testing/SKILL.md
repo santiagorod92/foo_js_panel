@@ -1,6 +1,6 @@
 ---
 name: vm-testing
-description: Run foo_js_panel runtime scenarios in a real foobar2000 (this Mac, the terminal-mac macOS VM, the Windows 11 ARM VM): make mac-smoke, mac-vm-*, win11-arm-* targets, theme imports, Default UI layout tests. Use when verifying a change at runtime.
+description: Run foo_js_panel runtime scenarios in a real foobar2000 (this Mac, the terminal-mac macOS VM, the Windows 11 ARM VM, the Linux Wine container): make mac-smoke, mac-vm-*, win11-arm-*, wine-ui-* targets, theme imports, Default UI layout tests. Use when verifying a change at runtime.
 ---
 
 # Runtime testing
@@ -29,5 +29,9 @@ description: Run foo_js_panel runtime scenarios in a real foobar2000 (this Mac, 
   run through `RunMainMenuCommand`, `GetWaveformAsync` on the first track, the typings menu command.
 - `make win11-arm-smoke ARCH=…`: same in the Windows 11 ARM VM (config via `win11-arm.sh cfg`,
   x86 in `C:\fb2k-x86`), screenshot in `build/ui-test/`.
+- `make wine-ui-<scenario>`: same under Linux Wine (`../foo_navidrome/scripts/wine-linux.sh`, `make wine` +
+  `make wine-provision` once; x64 only). Known Wine-only failures there: no Segoe UI (`fonts`), the
+  builtin `msvcp140_atomic_wait` aborts foobar2000 on a failed request (`fetch`; passes with
+  `WINEDLLOVERRIDES='mscoree=;msvcp140_atomic_wait=n,b'`), no `ShowHTMLDialogEx` (`html dialog`).
 - Panels UI only saves a window capture (`foo_ui_panels-previews/`) 60 s after a skin loads when
   nothing plays — handy for a mac screenshot without screen-recording permission.
