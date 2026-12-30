@@ -8,7 +8,7 @@ namespace jsp {
 struct ConsoleReply {
     std::string text;
     bool clear = false;
-    std::string echo;
+    std::string echo{};
 };
 
 struct CompletionQuery {

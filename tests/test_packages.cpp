@@ -1,6 +1,7 @@
 #include "test.h"
 #include "core/fs_util.h"
 #include "core/packages.h"
+#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz.h"
 
 #include <filesystem>

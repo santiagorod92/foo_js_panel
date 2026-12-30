@@ -1,5 +1,6 @@
 #include "packages.h"
 #include "fs_util.h"
+#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
 #include "miniz.h"
 #include <algorithm>
 #include <cctype>

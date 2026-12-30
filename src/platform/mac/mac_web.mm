@@ -941,7 +941,7 @@ bool taskbar_progress(const std::string& state, double value) {
 PowerState power_state() {
     PowerState p;
     NSProcessInfo* info = [NSProcessInfo processInfo];
-    if ([info respondsToSelector:@selector(isLowPowerModeEnabled)]) p.saver = info.lowPowerModeEnabled;
+    if (@available(macOS 12.0, *)) p.saver = info.lowPowerModeEnabled;
     CFTypeRef blob = IOPSCopyPowerSourcesInfo();
     if (!blob) return p;
     CFStringRef source = IOPSGetProvidingPowerSourceType(blob);
