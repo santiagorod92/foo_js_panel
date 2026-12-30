@@ -15,5 +15,7 @@ bool move_to_trash(const std::string& path);
 int system_metric(int index);
 bool register_font(const std::string& path);
 bool os_64bit();
+std::string system_font_face();
+float system_font_px();
 
 }

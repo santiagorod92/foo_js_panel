@@ -3,6 +3,22 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.26.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.25.0...v1.26.0) (2026-12-30)
+
+### Added
+- Preferences › Display › JS Panel › General sets the default font and size (in points) that
+  scripts get from `window.GetFontDUI`/`GetFontCUI`. Left blank, it's foobar2000's (Segoe UI 9 pt
+  on Windows, the system font on macOS). The panel's own **Font…** and a Panels UI skin's fonts
+  still come first.
+
+### Fixed
+- A font a script names that isn't installed draws with the default font, and icon faces with an
+  installed symbol font, so the text and icons of a theme made on Windows still show on macOS and
+  on Linux with Wine.
+
+### Changed
+- The samples, the error screen and the `ui` module's buttons use the default font instead of Segoe UI.
+
 ## [1.25.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.24.0...v1.25.0) (2026-12-29)
 
 ### Added

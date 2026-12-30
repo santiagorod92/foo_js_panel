@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 
 namespace jsp {
@@ -294,6 +295,18 @@ std::string PrefsModel::save_code() {
 void PrefsModel::revert_code() {
     if (Doc* d = current()) d->text = d->saved;
     if (m_file >= 0) m_status = describe(m_files[(std::size_t)m_file].path);
+}
+
+void PrefsModel::set_font(const std::string& face, const std::string& size) {
+    const size_t a = face.find_first_not_of(" \t"), b = face.find_last_not_of(" \t");
+    m_now.fontFace = a == std::string::npos ? std::string() : face.substr(a, b - a + 1);
+    const int pt = atoi(size.c_str());
+    m_now.fontSize = pt >= 4 && pt <= 72 ? pt : 0;
+}
+
+std::string PrefsModel::default_font_face() const {
+    const std::string face = m_b.default_font_face();
+    return face.empty() ? prefs_text::kSystemFont : face;
 }
 
 std::string PrefsModel::mcp_token(bool reveal) const {

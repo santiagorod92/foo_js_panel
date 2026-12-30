@@ -89,7 +89,9 @@ first (a polyfill) isn't counted.
 **Preferences › Display › JS Panel** (also *View › JS Panel › Preferences...*) gathers the settings
 and an editor:
 - **General:** reload scripts when their files change, scale scripts with the display DPI, Navidrome
-  tracks in the library.
+  tracks in the library, and the default font and size in points (blank = foobar2000's: Segoe UI
+  9 pt on Windows, the system font on macOS). Scripts get it from `window.GetFontDUI`/`GetFontCUI`
+  when neither the panel's **Font…** nor Panels UI's skin sets one.
 - **Web UI:** the template the Web UI loads (automatic = the first one installed), another folder,
   installing one from its `.zip`, and opening its folder. Below them, a preview of the template: its
   own `preview.png` (or `screenshot.png`, `.jpg` too), else a capture JS Panel takes the first time

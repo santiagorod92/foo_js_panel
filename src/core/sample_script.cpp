@@ -10,9 +10,10 @@ function RGB(r, g, b) { return 0xff000000 | (r << 16) | (g << 8) | b; }
 function RGBA(r, g, b, a) { return ((a << 24) | (r << 16) | (g << 8) | b) >>> 0; }
 
 const DT_CENTER = 0x1, DT_VCENTER = 0x4, DT_SINGLELINE = 0x20, DT_END_ELLIPSIS = 0x8000;
-const fontTitle = gdi.Font("Segoe UI", 20, 1);
-const fontInfo = gdi.Font("Segoe UI", 14, 0);
-const fontHint = gdi.Font("Segoe UI", 12, 2);
+const ui = window.GetFontDUI(0);
+const fontTitle = gdi.Font(ui.Name, Math.round(ui.Size * 5 / 3), 1);
+const fontInfo = gdi.Font(ui.Name, Math.round(ui.Size * 7 / 6), 0);
+const fontHint = gdi.Font(ui.Name, ui.Size, 2);
 const tfTitle = fb.TitleFormat("%title%");
 const tfInfo = fb.TitleFormat("[%artist%][ - %album%]");
 let hover = false;

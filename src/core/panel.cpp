@@ -1842,14 +1842,22 @@ bool Panel::ui_font(int kind, UiFont& font) {
         return true;
     }
     const bool host = m_surface.ui_font(kind, font);
+    if (kind == 5) return host;
     const std::string name = panels_ui_panel_name();
     auto v2 = panels_ui_service_v2();
     pfc::string8 face;
     int px = 0, style = 0;
-    if (name.empty() || v2.is_empty() || !v2->get_font(name.c_str(), kind, face, px, style)) return host;
-    font.face = face.c_str();
-    if (px > 0) font.px = (float)px;
-    font.style = style;
+    const std::string chosen = default_font_face();
+    if (!name.empty() && v2.is_valid() && v2->get_font(name.c_str(), kind, face, px, style)) {
+        font.face = face.c_str();
+        if (px > 0) font.px = (float)px;
+        font.style = style;
+    } else {
+        if (!chosen.empty()) font.face = chosen;
+        if (!host) font.px = ui::system_font_px();
+        if (const int pt = default_font_size(); pt > 0) font.px = (float)std::lround(pt * 96.0 / 72.0);
+    }
+    if (font.face.empty()) font.face = chosen.empty() ? ui::system_font_face() : chosen;
     return true;
 }
 

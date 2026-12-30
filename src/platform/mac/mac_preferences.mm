@@ -57,6 +57,8 @@ NSStackView* row(NSArray<NSView*>* views) {
     NSButton* _hotReload;
     NSButton* _scaleDpi;
     NSButton* _navidrome;
+    NSTextField* _fontFace;
+    NSTextField* _fontSize;
     NSPopUpButton* _templatePopup;
     NSImageView* _preview;
     NSTextField* _previewNote;
@@ -115,8 +117,17 @@ NSStackView* row(NSArray<NSView*>* views) {
     _hotReload = [NSButton checkboxWithTitle:ns(text::kHotReload) target:self action:@selector(settingChanged:)];
     _scaleDpi = [NSButton checkboxWithTitle:ns(text::kScaleDpi) target:self action:@selector(settingChanged:)];
     _navidrome = [NSButton checkboxWithTitle:ns(text::kNavidrome) target:self action:@selector(settingChanged:)];
+    _fontFace = [NSTextField textFieldWithString:@""];
+    _fontFace.target = self;
+    _fontFace.action = @selector(fontChanged:);
+    [_fontFace.widthAnchor constraintEqualToConstant:200].active = YES;
+    _fontSize = [NSTextField textFieldWithString:@""];
+    _fontSize.target = self;
+    _fontSize.action = @selector(fontChanged:);
+    [_fontSize.widthAnchor constraintEqualToConstant:50].active = YES;
+    NSView* fontRow = row(@[ [NSTextField labelWithString:ns(text::kFont)], _fontFace, [NSTextField labelWithString:ns(text::kFontSize)], _fontSize ]);
     return column(@[ _hotReload, note(ns(text::kHotReloadNote)), _scaleDpi, note(ns(text::kScaleDpiNote)), _navidrome,
-                     note(ns(text::kNavidromeNote)) ]);
+                     note(ns(text::kNavidromeNote)), fontRow, note(ns(text::kFontNote)) ]);
 }
 
 - (NSView*)webTab {
@@ -265,6 +276,10 @@ NSStackView* row(NSArray<NSView*>* views) {
     _hotReload.state = s.hotReload ? NSControlStateValueOn : NSControlStateValueOff;
     _scaleDpi.state = s.scaleDpi ? NSControlStateValueOn : NSControlStateValueOff;
     _navidrome.state = s.navidromeLibrary ? NSControlStateValueOn : NSControlStateValueOff;
+    _fontFace.stringValue = ns(s.fontFace);
+    _fontSize.stringValue = ns(_model->font_size_text());
+    _fontFace.placeholderString = ns(_model->default_font_face());
+    _fontSize.placeholderString = ns(_model->default_font_size());
     _verbose.state = s.verbose ? NSControlStateValueOn : NSControlStateValueOff;
     fill_popup(_templatePopup, _model->template_labels(), _model->template_index());
     [self refreshPreview];
@@ -291,6 +306,11 @@ NSStackView* row(NSArray<NSView*>* views) {
     _model->set_mcp_enabled(_mcpEnabled.state == NSControlStateValueOn);
     _model->apply();
     [self refreshMcp];
+}
+
+- (void)fontChanged:(id)sender {
+    _model->set_font(_fontFace.stringValue.UTF8String ?: "", _fontSize.stringValue.UTF8String ?: "");
+    _model->apply();
 }
 
 - (void)templateChanged:(id)sender {

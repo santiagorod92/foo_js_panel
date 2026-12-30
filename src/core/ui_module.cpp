@@ -104,7 +104,7 @@ export class Button {
     paint(gr, text, back) {
         const r = this.rect;
         if (this.hover || this.pressed) gr.FillRoundRect(r.x, r.y, r.w, r.h, 4, 4, tint(back, this.pressed ? 0x60 : 0x30));
-        if (this.text) gr.GdiDrawText(this.text, this.font || gdi.Font('Segoe UI', 12, 0), text, r.x, r.y, r.w, r.h, 0x1 | 0x4 | 0x20 | 0x800);
+        if (this.text) gr.GdiDrawText(this.text, this.font || window.GetFontDUI(0), text, r.x, r.y, r.w, r.h, 0x1 | 0x4 | 0x20 | 0x800);
     }
     move(x, y) {
         const over = hit(this.rect, x, y);

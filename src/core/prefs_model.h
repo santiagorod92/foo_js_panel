@@ -13,6 +13,8 @@ struct PrefsSettings {
     bool verbose = false;
     bool mcpEnabled = false;
     std::string webTemplate;
+    std::string fontFace;
+    int fontSize = 0;
     bool operator==(const PrefsSettings&) const = default;
 };
 
@@ -38,6 +40,8 @@ struct PrefsBackend {
     virtual void mcp_new_token() {}
     virtual std::string diagnostics() { return {}; }
     virtual std::string log_path() { return {}; }
+    virtual std::string default_font_face() { return {}; }
+    virtual int default_font_size() { return 9; }
 };
 
 namespace prefs_text {
@@ -48,6 +52,11 @@ inline constexpr const char* kScaleDpi = "Scale scripts with the display DPI";
 inline constexpr const char* kScaleDpiNote = "window.DPI reports the display's DPI instead of 96, for scripts that size their fonts by it (JScript Panel 3).";
 inline constexpr const char* kNavidrome = "Navidrome tracks in the library";
 inline constexpr const char* kNavidromeNote = "Scripts see foo_navidrome's tracks in fb.GetLibraryItems() (applies on restart).";
+inline constexpr const char* kFont = "Default font:";
+inline constexpr const char* kFontSize = "Size:";
+inline constexpr const char* kFontNote = "The font scripts get from window.GetFontDUI and GetFontCUI, and the one JS Panel draws its own text with, "
+                                         "unless the panel or the Panels UI skin sets one. Leave it blank for foobar2000's default font.";
+inline constexpr const char* kSystemFont = "System font";
 inline constexpr const char* kTemplate = "Template:";
 inline constexpr const char* kTemplateNote = "The folder the Web UI (JS Panel) user interface loads: a foo_ui_webview2 or Gatefold template with an index.html, "
                                              "installed in webview-ui in the profile folder. Choose \"Web UI (JS Panel)\" in Preferences › Display to use it.";
@@ -108,6 +117,10 @@ public:
     void set_navidrome_library(bool on) { m_now.navidromeLibrary = on; }
     void set_verbose(bool on) { m_now.verbose = on; }
     void set_mcp_enabled(bool on) { m_now.mcpEnabled = on; }
+    void set_font(const std::string& face, const std::string& size);
+    std::string font_size_text() const { return m_now.fontSize > 0 ? std::to_string(m_now.fontSize) : std::string(); }
+    std::string default_font_face() const;
+    std::string default_font_size() const { return std::to_string(m_b.default_font_size()); }
 
     std::string mcp_status() const { return m_b.mcp_status(); }
     std::string mcp_url() const { return m_b.mcp_url(); }

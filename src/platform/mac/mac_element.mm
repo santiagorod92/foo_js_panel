@@ -1422,6 +1422,10 @@ bool register_font(const std::string& path) {
 
 bool os_64bit() { return true; }
 
+std::string system_font_face() { return {}; }
+
+float system_font_px() { return (float)NSFont.systemFontSize; }
+
 std::string clipboard_text() {
     NSString* s = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
     return s.UTF8String ? s.UTF8String : "";

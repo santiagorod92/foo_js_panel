@@ -1,5 +1,7 @@
 #include "win_sdk.h"
 #include <shellapi.h>
+#include <cmath>
+#include <cstdlib>
 #include "platform/win/gdi_canvas.h"
 #include "../../core/platform.h"
 
@@ -10,6 +12,30 @@ namespace {
 std::wstring widen(const std::string& s) { return std::wstring(pfc::stringcvt::string_wide_from_utf8(s.c_str())); }
 std::string narrow(const wchar_t* s) { return std::string(pfc::stringcvt::string_utf8_from_wide(s)); }
 
+bool system_logfont(LOGFONTW& lf) {
+    if (auto ui = ui_config_manager::tryGet(); ui.is_valid())
+        if (HFONT f = ui->query_font(ui_font_default); f && GetObjectW(f, sizeof lf, &lf)) return true;
+    NONCLIENTMETRICSW m{};
+    m.cbSize = sizeof m;
+    if (!SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof m, &m, 0)) return false;
+    lf = m.lfMessageFont;
+    return true;
+}
+
+}
+
+std::string system_font_face() {
+    LOGFONTW lf{};
+    return system_logfont(lf) ? narrow(lf.lfFaceName) : std::string();
+}
+
+float system_font_px() {
+    LOGFONTW lf{};
+    if (!system_logfont(lf) || !lf.lfHeight) return 12;
+    HDC dc = GetDC(nullptr);
+    const int dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
+    if (dc) ReleaseDC(nullptr, dc);
+    return (float)std::lround(std::abs(lf.lfHeight) * 96.0 / (dpi > 0 ? dpi : 96));
 }
 
 std::string os_version() {

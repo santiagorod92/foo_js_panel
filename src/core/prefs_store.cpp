@@ -4,6 +4,8 @@
 #include "log.h"
 #include "panel.h"
 #include "settings.h"
+#include "platform.h"
+#include <cmath>
 #include "../mcp/mcp_tools.h"
 #include "../web/host.h"
 
@@ -21,6 +23,8 @@ public:
         s.verbose = verbose_logging();
         s.mcpEnabled = mcp_enabled();
         s.webTemplate = web::chosen_template();
+        s.fontFace = jsp::default_font_face();
+        s.fontSize = jsp::default_font_size();
         return s;
     }
 
@@ -31,7 +35,11 @@ public:
         if (now.verbose != before.verbose) set_verbose_logging(now.verbose);
         if (now.mcpEnabled != before.mcpEnabled) set_mcp_enabled(now.mcpEnabled);
         if (now.webTemplate != before.webTemplate) web::set_template(now.webTemplate);
+        set_default_font(now.fontFace, now.fontSize);
     }
+
+    std::string default_font_face() override { return ui::system_font_face(); }
+    int default_font_size() override { return (int)std::lround(ui::system_font_px() * 72 / 96); }
 
     std::vector<std::string> templates() override { return web::installed_templates(); }
     std::string template_root() override { return web::template_root(); }

@@ -52,7 +52,7 @@ void check(HWND b, bool on) { SendMessageW(b, BM_SETCHECK, on ? BST_CHECKED : BS
 
 enum {
     kIdTab = 1001,
-    kIdHotReload = 1010, kIdScaleDpi, kIdNavidrome,
+    kIdHotReload = 1010, kIdScaleDpi, kIdNavidrome, kIdFontFace, kIdFontSize,
     kIdTemplate = 1020, kIdBrowse, kIdInstall, kIdOpenFolder, kIdPreview,
     kIdFile = 1030, kIdCode, kIdSave, kIdRevert,
     kIdMcpEnabled = 1035, kIdMcpEye, kIdMcpNewToken, kIdMcpClient, kIdMcpCopy,
@@ -131,7 +131,7 @@ private:
     HWND checkbox(HWND parent, const char* s, int id) { return child(parent, L"BUTTON", s, WS_TABSTOP | BS_AUTOCHECKBOX, id); }
 
     void create_controls(HWND wnd) {
-        m_font = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        m_font = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, DEFAULT_PITCH, pui::gfx::installed_face("").c_str());
         m_monoFont = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
         m_tab = child(wnd, WC_TABCONTROLW, "", WS_TABSTOP | WS_CLIPSIBLINGS, kIdTab);
         dark::subclass_tab(m_tab, &m_dark);
@@ -154,6 +154,11 @@ private:
         m_scaleDpiNote = label(p, text::kScaleDpiNote);
         m_navidrome = checkbox(p, text::kNavidrome, kIdNavidrome);
         m_navidromeNote = label(p, text::kNavidromeNote);
+        m_fontLabel = label(p, text::kFont);
+        m_fontFace = child(p, L"EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL, kIdFontFace, WS_EX_CLIENTEDGE);
+        m_fontSizeLabel = label(p, text::kFontSize);
+        m_fontSize = child(p, L"EDIT", "", WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER, kIdFontSize, WS_EX_CLIENTEDGE);
+        m_fontNote = label(p, text::kFontNote);
 
         p = m_pages[1];
         m_templateLabel = label(p, text::kTemplate);
@@ -219,6 +224,10 @@ private:
         check(m_hotReload, s.hotReload);
         check(m_scaleDpi, s.scaleDpi);
         check(m_navidrome, s.navidromeLibrary);
+        set_text(m_fontFace, s.fontFace);
+        set_text(m_fontSize, m_model.font_size_text());
+        SendMessageW(m_fontFace, EM_SETCUEBANNER, TRUE, (LPARAM)widen(m_model.default_font_face()).c_str());
+        SendMessageW(m_fontSize, EM_SETCUEBANNER, TRUE, (LPARAM)widen(m_model.default_font_size()).c_str());
         check(m_verbose, s.verbose);
         fill_combo(m_template, m_model.template_labels(), m_model.template_index());
         refresh_preview();
@@ -325,6 +334,12 @@ private:
         switch (id) {
         case kIdHotReload: case kIdScaleDpi: case kIdNavidrome: case kIdVerbose: case kIdMcpEnabled:
             if (code == BN_CLICKED) settings_changed();
+            break;
+        case kIdFontFace: case kIdFontSize:
+            if (code == EN_CHANGE && !m_updating) {
+                m_model.set_font(narrow(get_text(m_fontFace)), narrow(get_text(m_fontSize)));
+                changed();
+            }
             break;
         case kIdTemplate:
             if (code == CBN_SELCHANGE) {
@@ -443,6 +458,12 @@ private:
             y += rowH + 2;
             place_note(note, noteX, y, noteW, 12);
         }
+        MoveWindow(m_fontLabel, pad, y + 4, 90, rowH, TRUE);
+        MoveWindow(m_fontFace, pad + 94, y, 200, editH, TRUE);
+        MoveWindow(m_fontSizeLabel, pad + 304, y + 4, 40, rowH, TRUE);
+        MoveWindow(m_fontSize, pad + 346, y, 50, editH, TRUE);
+        y += editH + 4;
+        place_note(m_fontNote, noteX, y, noteW, 12);
 
         y = pad;
         MoveWindow(m_templateLabel, pad, y + 4, 70, rowH, TRUE);
@@ -584,6 +605,7 @@ private:
     bool m_dark = false;
     HWND m_wnd = nullptr, m_tab = nullptr, m_credit = nullptr;
     HWND m_pages[kPages] = {};
+    HWND m_fontLabel = nullptr, m_fontFace = nullptr, m_fontSizeLabel = nullptr, m_fontSize = nullptr, m_fontNote = nullptr;
     HWND m_hotReload = nullptr, m_hotReloadNote = nullptr, m_scaleDpi = nullptr, m_scaleDpiNote = nullptr, m_navidrome = nullptr, m_navidromeNote = nullptr;
     HWND m_templateLabel = nullptr, m_template = nullptr, m_browse = nullptr, m_install = nullptr, m_openFolder = nullptr, m_templateNote = nullptr,
          m_preview = nullptr;

@@ -64,7 +64,10 @@ std::string session_summary() {
 
 class LogInit : public initquit {
 public:
-    void on_init() override { start_logging(); }
+    void on_init() override {
+        start_logging();
+        apply_default_font();
+    }
     void on_quit() override { log::note("env", "foobar2000 is closing"); }
 };
 FB2K_SERVICE_FACTORY(LogInit);

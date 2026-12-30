@@ -9,6 +9,7 @@
 #include "platform.h"
 #include "../web/host.h"
 #include "update/updater.h"
+#include "gfx/font_fallback.h"
 
 namespace jsp {
 
@@ -31,6 +32,8 @@ constexpr GUID kWebTemplateCmdGuid = { 0x5F81C3A6, 0x2E47, 0x4D19, { 0x9B, 0x6A,
 constexpr GUID kWebImportCmdGuid = { 0x1C94E7B2, 0x8A35, 0x4F60, { 0xA7, 0x2D, 0x5E, 0x19, 0xB3, 0x06, 0xC8, 0x4F } };
 constexpr GUID kPrefsCmdGuid = { 0x2A6E4F91, 0xC7B3, 0x4D08, { 0x9E, 0x52, 0x1F, 0x8D, 0x63, 0xA0, 0xB7, 0x4C } };
 constexpr GUID kPanelFontsGuid = { 0x805DA140, 0xA5DF, 0x4406, { 0xAC, 0xDB, 0x80, 0x68, 0xD8, 0xD0, 0x7D, 0x54 } };
+constexpr GUID kDefaultFontFaceGuid = { 0x3B7D2E58, 0x91A4, 0x4C6F, { 0xA2, 0x0E, 0x5D, 0x83, 0xC1, 0x47, 0xF9, 0x26 } };
+constexpr GUID kDefaultFontSizeGuid = { 0xC4E81F09, 0x6B3D, 0x4A72, { 0x8F, 0x15, 0x2E, 0x94, 0xD7, 0x60, 0xA3, 0xB8 } };
 constexpr GUID kDefaultScriptGuid = { 0x4876F6EE, 0xF0D3, 0x47D7, { 0xBF, 0xA4, 0x58, 0xD6, 0x77, 0xFC, 0x9A, 0xDF } };
 
 cfg_bool cfg_verbose(kVerboseGuid, false);
@@ -39,6 +42,8 @@ cfg_bool cfg_navidrome_library(kNavidromeLibraryGuid, true);
 cfg_bool cfg_hot_reload(kHotReloadGuid, true);
 cfg_bool cfg_scale_dpi(kScaleDpiGuid, false);
 cfg_string cfg_panel_fonts(kPanelFontsGuid, "");
+cfg_string cfg_default_font_face(kDefaultFontFaceGuid, "");
+cfg_int cfg_default_font_size(kDefaultFontSizeGuid, 0);
 
 #ifdef _WIN32
 constexpr bool kCaselessPaths = true;
@@ -320,6 +325,24 @@ std::string script_from_stored(const std::string& stored) { return expand_portab
 std::string default_script() { return script_from_stored(cfg_default_script.get().c_str()); }
 
 void set_default_script(const std::string& path) { cfg_default_script = stored_script_path(path).c_str(); }
+
+std::string default_font_face() { return cfg_default_font_face.get().c_str(); }
+
+int default_font_size() { return (int)cfg_default_font_size.get(); }
+
+void apply_default_font() {
+    const std::string face = default_font_face();
+    pui::gfx::set_default_face(face.empty() ? ui::system_font_face() : face);
+}
+
+void set_default_font(const std::string& face, int size) {
+    if (face == default_font_face() && size == default_font_size()) return;
+    cfg_default_font_face = face.c_str();
+    cfg_default_font_size = size;
+    apply_default_font();
+    log::info("settings", "default font: " + (face.empty() ? std::string("foobar2000's") : face) + (size > 0 ? ", " + std::to_string(size) + " pt" : ""));
+    for (Panel* p : Panel::live()) p->reload_script();
+}
 
 std::string panel_font(const std::string& path) { return keyed_line(cfg_panel_fonts.get().c_str(), stored_script_path(path)); }
 

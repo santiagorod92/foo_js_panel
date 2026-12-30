@@ -3203,7 +3203,7 @@ JSValue window_GetFont(JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
     int kind = arg_int(ctx, argc, argv, 0);
     if (Cui) kind = kind == 0 ? 2 : 0;
     else if (kind < 0 || kind > 5) kind = 0;
-    UiFont f{ kind == 5 ? "Consolas" : "Segoe UI", 12, 0 };
+    UiFont f{ kind == 5 ? "Consolas" : "", 12, 0 };
     I(ctx)->host.ui_font(kind, f);
     JSValue obj = JS_NewObjectClass(ctx, (int)g_fontClass);
     if (JS_IsException(obj)) return obj;

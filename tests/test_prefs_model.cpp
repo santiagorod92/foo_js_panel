@@ -98,6 +98,29 @@ TEST("prefs: settings apply only what changed, reset goes back to the defaults")
     CHECK(m.pending().navidromeLibrary);
 }
 
+TEST("prefs: the default font is a face and a size in points, blank for foobar2000's") {
+    struct FontPrefs : FakePrefs {
+        std::string face = "Tahoma";
+        std::string default_font_face() override { return face; }
+        int default_font_size() override { return 9; }
+    } b;
+    PrefsModel m(b);
+    m.load();
+    CHECK_EQ(m.default_font_face(), std::string("Tahoma"));
+    CHECK_EQ(m.default_font_size(), std::string("9"));
+    CHECK_EQ(m.font_size_text(), std::string());
+    m.set_font("  DejaVu Sans ", "12");
+    CHECK(m.changed());
+    CHECK(m.apply().empty());
+    CHECK_EQ(b.stored.fontFace, std::string("DejaVu Sans"));
+    CHECK_EQ(b.stored.fontSize, 12);
+    CHECK_EQ(m.font_size_text(), std::string("12"));
+    m.set_font("", "300");
+    CHECK(m.pending().fontFace.empty() && m.pending().fontSize == 0);
+    b.face.clear();
+    CHECK_EQ(m.default_font_face(), std::string(prefs_text::kSystemFont));
+}
+
 TEST("prefs: the template list starts with Automatic and keeps a folder from elsewhere") {
     FakePrefs b;
     b.installed = { "/p/webview-ui/gatefold", "/p/webview-ui/simple" };

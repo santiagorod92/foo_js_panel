@@ -1200,7 +1200,7 @@ TEST("window: instance info, script info, sizes, colours, fonts, tooltip and pro
                  " window.ScriptInfo.Author, window.ScriptInfo.Version, window.DlgCode, window.MinWidth,"
                  " (window.GetColourDUI(1) >>> 0).toString(16), window.GetFontDUI(3).Name, window.Tooltip.Text, p.Time >= 0,"
                  " window.JsMemoryStats.TotalMemoryLimit === window.MemoryLimit, window.TotalMemoryUsage > 0);", ""));
-    CHECK_EQ(host.console_lines.back(), std::string("1 true false Eole Eole me 2 4 50 ff1e1e1e Segoe UI x true true true"));
+    CHECK_EQ(host.console_lines.back(), std::string("1 true false Eole Eole me 2 4 50 ff1e1e1e  x true true true"));
     host.shown = false;
     JsEngine hidden(host);
     CHECK(hidden.load("console.log(window.IsVisible);", ""));

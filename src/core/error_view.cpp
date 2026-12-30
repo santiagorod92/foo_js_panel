@@ -77,10 +77,10 @@ std::string error_details(const ErrorReport& report, const std::string& version)
 void paint_error(pui::gfx::Canvas& canvas, const ErrorReport& report, ErrorAction hover) {
     const int w = canvas.width(), h = canvas.height();
     canvas.fill_rect(Rect{ 0, 0, w, h }, kBack);
-    canvas.set_font(font_spec("Segoe UI", 15, kFontBold));
+    canvas.set_font(font_spec("", 15, kFontBold));
     canvas.draw_text(error_heading(report), Rect{ kPad, 6, w - 2 * kPad, 22 }, pui::gfx::kSingleLine | pui::gfx::kEndEllipsis | pui::gfx::kVCenter, kText);
     const std::vector<ErrorButton> buttons = error_buttons(report, w);
-    canvas.set_font(font_spec("Segoe UI", 13, 0));
+    canvas.set_font(font_spec("", 13, 0));
     for (const ErrorButton& b : buttons) {
         canvas.fill_round_rect(b.rect, 4, 4, b.action == hover ? kButtonHover : kButton);
         canvas.frame_rect(b.rect, kButtonEdge);
