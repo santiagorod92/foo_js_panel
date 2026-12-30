@@ -273,3 +273,7 @@ TEST("prefs: the MCP token is masked until shown, each client's command carries 
     m.apply();
     CHECK(b.stored.mcpEnabled);
 }
+
+TEST("prefs: the credit's version line") {
+    CHECK_EQ(prefs_text::version_line("1.2.3"), std::string("Version: 1.2.3"));
+}

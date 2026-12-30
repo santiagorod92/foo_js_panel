@@ -99,6 +99,7 @@ inline constexpr const char* kCheckUpdates = "Check for updates...";
 inline constexpr const char* kLogFile = "Log file:";
 inline constexpr const char* kNoLog = "(not open yet)";
 inline constexpr const char* kAuthor = "Author: Santiago Rodriguez";
+inline std::string version_line(const std::string& version) { return "Version: " + version; }
 inline constexpr const char* kSourceUrl = "https://github.com/santiagorod92/foo_js_panel";
 }
 

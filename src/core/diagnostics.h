@@ -45,6 +45,7 @@ std::string build_diagnostics(const DiagnosticsInfo& d);
 std::string new_issue_url();
 
 std::string collect_diagnostics();
+const char* component_version();
 void start_logging();
 
 }

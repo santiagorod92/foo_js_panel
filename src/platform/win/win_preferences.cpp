@@ -135,7 +135,9 @@ private:
         m_monoFont = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
         m_tab = child(wnd, WC_TABCONTROLW, "", WS_TABSTOP | WS_CLIPSIBLINGS, kIdTab);
         dark::subclass_tab(m_tab, &m_dark);
-        m_credit = child(wnd, L"STATIC", std::string(text::kAuthor) + "  \xC2\xB7  " + text::kSourceUrl, SS_NOPREFIX);
+        m_credit[0] = child(wnd, L"STATIC", text::kAuthor, SS_NOPREFIX);
+        m_credit[1] = child(wnd, L"STATIC", text::version_line(component_version()), SS_NOPREFIX);
+        m_credit[2] = child(wnd, L"STATIC", text::kSourceUrl, SS_NOPREFIX);
         for (const char* t : text::kTabs) {
             const std::wstring name = widen(t);
             TCITEMW ti = {};
@@ -441,9 +443,10 @@ private:
     void layout() {
         RECT rc;
         GetClientRect(m_wnd, &rc);
-        const int creditH = 22;
+        const int lineH = 18, creditH = lineH * 3 + 8;
         rc.bottom = std::max(0, (int)rc.bottom - creditH);
-        MoveWindow(m_credit, 8, rc.bottom + 4, std::max(0, (int)rc.right - 16), 18, TRUE);
+        for (int i = 0; i < 3; ++i)
+            MoveWindow(m_credit[i], 8, rc.bottom + 4 + i * lineH, std::max(0, (int)rc.right - 16), lineH, TRUE);
         MoveWindow(m_tab, 0, 0, rc.right, rc.bottom, TRUE);
         RECT disp = rc;
         TabCtrl_AdjustRect(m_tab, FALSE, &disp);
@@ -559,7 +562,7 @@ private:
             return 1;
         }
         case WM_CTLCOLORSTATIC: case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: case WM_CTLCOLORBTN: {
-            const bool gray = self && (HWND)lp == self->m_credit;
+            const bool gray = self && std::find(std::begin(self->m_credit), std::end(self->m_credit), (HWND)lp) != std::end(self->m_credit);
             if (self && self->m_dark) return dark::ctl_color(msg, (HDC)wp, gray);
             if (gray) {
                 SetTextColor((HDC)wp, GetSysColor(COLOR_GRAYTEXT));
@@ -603,7 +606,7 @@ private:
     PrefsModel m_model{ prefs_backend() };
     bool m_updating = false;
     bool m_dark = false;
-    HWND m_wnd = nullptr, m_tab = nullptr, m_credit = nullptr;
+    HWND m_wnd = nullptr, m_tab = nullptr, m_credit[3] = {};
     HWND m_pages[kPages] = {};
     HWND m_fontLabel = nullptr, m_fontFace = nullptr, m_fontSizeLabel = nullptr, m_fontSize = nullptr, m_fontNote = nullptr;
     HWND m_hotReload = nullptr, m_hotReloadNote = nullptr, m_scaleDpi = nullptr, m_scaleDpiNote = nullptr, m_navidrome = nullptr, m_navidromeNote = nullptr;

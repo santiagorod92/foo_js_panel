@@ -1,4 +1,5 @@
 #include "../fb2k.h"
+#include "diagnostics.h"
 
 #if __has_include("version_generated.h")
 #include "version_generated.h"
@@ -6,6 +7,8 @@
 #ifndef JSP_VERSION
 #define JSP_VERSION "0.0.0-dev"
 #endif
+
+const char* jsp::component_version() { return JSP_VERSION; }
 
 DECLARE_COMPONENT_VERSION(
     "JS Panel",

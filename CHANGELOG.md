@@ -3,6 +3,12 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.27.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.26.0...v1.27.0) (2026-12-30)
+
+### Added
+- Preferences › Display › JS Panel shows the installed version (`Version: X.Y.Z`) under the author line, above
+  the GitHub link, on Windows and macOS.
+
 ## [1.26.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.25.0...v1.26.0) (2026-12-30)
 
 ### Added
