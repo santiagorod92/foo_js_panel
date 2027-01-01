@@ -421,6 +421,8 @@ std::string script_dir_of(const std::string& path);
 std::string component_doc_name(const std::string& component, const std::string& path);
 std::string api_typings();
 
+void clear_image_cache();
+
 std::string check_syntax(const std::string& source, const std::string& name);
 std::string check_properties(const std::string& json);
 

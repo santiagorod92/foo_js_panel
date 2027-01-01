@@ -4,9 +4,13 @@ paths:
   - "src/core/http_cache.*"
   - "src/core/waveform.*"
   - "src/web/api_audio.cpp"
+  - "src/web/pool.*"
+  - "src/core/image_cache.h"
   - "tests/test_http_cache.cpp"
   - "tests/test_waveform.cpp"
   - "tests/test_disk_store.cpp"
+  - "tests/test_pool.cpp"
+  - "tests/test_image_cache.cpp"
 ---
 
 # Caches and waveforms
@@ -30,6 +34,21 @@ paths:
   (`api_audio.cpp`): one decode per key with every waiter attached, and a window's newer request for another key
   drops its waiter from the older job (answered `ABORTED`) and aborts that job when nobody else waits. A
   `navidrome://` decode downloads the whole file, so unaborted decodes from track skips piled up and starved playback.
+- **Art/image fetch pool:** `serve_artwork` and `serve_image_file` (`host.cpp`) post to `web::Pool` (`pool.cpp`,
+  SDK-free, tested in `tests/test_pool.cpp`: a bounded worker pool, `clamp_workers(hardware_concurrency, 2, 6)`
+  workers) instead of a detached thread each. A cold album grid asks for one cover per tile at once; unbounded
+  that stormed Navidrome and spawned a thread per request. The pool is a leaked singleton (its workers are reclaimed
+  at process exit, like the detached threads were), so nothing joins during fb2k shutdown. Results still hop to the
+  main thread through `post`.
+- **Shared image decode cache:** `gdi.Image(path)` looks a decoded `pui::gfx::ImagePtr` up in a
+  process-wide `ImageCache` (`image_cache.h`, SDK-free LRU template, tested in
+  `tests/test_image_cache.cpp`) keyed by path + `file_stamp` (size + mtime), so the same theme asset
+  loaded by several panels, or after a reload, decodes once (64 MB / 256 entries, no single image
+  over 16 MB). Safe to share because a `GdiBitmap`'s `image` is immutable: every edit materialises a
+  per-bitmap `px` copy (`pixels_of`) and resets `image`, so the cached source is only ever read. It
+  holds platform bitmaps, so `clear_image_cache()` runs in the Windows `on_quit` **before**
+  `platform_images_shutdown()`; freeing a `Gdiplus::Bitmap` after `GdiplusShutdown` would crash. The
+  cache is a plain static (not leaked): tests destroy it cleanly, and the quit clear empties it first.
 - **Waveforms of Navidrome tracks read the whole file:** a server transcode (`format=mp3&maxBitRate=96`) was tried
   and dropped: Navidrome runs ffmpeg as it streams, and on the owner's server a FLAC's waveform took 35.7 s that way
   against 16–21 s for the whole file. The waveform cache already makes it a one-time cost per track.

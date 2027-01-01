@@ -8,6 +8,7 @@
 #include "core/settings.h"
 #include "gfx/canvas.h"
 #include "mcp/mcp.h"
+#include "web/pool.h"
 
 #include <algorithm>
 #include <chrono>
@@ -158,10 +159,15 @@ bool image_name(const std::string& path) {
     return ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "webp" || ext == "gif" || ext == "bmp";
 }
 
+Pool& art_pool() {
+    static Pool* pool = new Pool(Pool::clamp_workers(std::thread::hardware_concurrency(), 2, 6));
+    return *pool;
+}
+
 void serve_image_file(const std::string& url, std::function<void(Response)> done) {
     const std::string path = local_path(url_query(url)["path"]);
     if (path.empty() || !image_name(path)) return done(respond(403));
-    std::thread([path, done = std::move(done)] {
+    art_pool().post([path, done = std::move(done)] {
         std::error_code ec;
         if (!std::filesystem::is_regular_file(fs_path(path), ec)) return done(respond(404));
         Response r;
@@ -169,7 +175,7 @@ void serve_image_file(const std::string& url, std::function<void(Response)> done
         r.mime = sniff_image_mime(r.body);
         r.cache = "max-age=3600";
         done(std::move(r));
-    }).detach();
+    });
 }
 
 constexpr long long kArtCacheSeconds = 7 * 24 * 3600;
@@ -212,7 +218,7 @@ void serve_artwork(const std::string& url, const std::string& ifNoneMatch, std::
     if (path.empty()) return done(respond(400));
     const bool remote = path.rfind("file://", 0) != 0 && path.find("://") != std::string::npos;
     const std::string key = path + "|" + type + "|" + std::to_string(maxSize);
-    std::thread([path, g, maxSize, ifNoneMatch, remote, key, done = std::move(done)] {
+    art_pool().post([path, g, maxSize, ifNoneMatch, remote, key, done = std::move(done)] {
         Response cached;
         if (remote && cached_art(key, cached)) {
             if (!ifNoneMatch.empty() && ifNoneMatch == cached.etag) {
@@ -248,7 +254,7 @@ void serve_artwork(const std::string& url, const std::string& ifNoneMatch, std::
         r.body = scale_image(bytes, maxSize, r.mime);
         if (remote) keep_art(key, r);
         done(std::move(r));
-    }).detach();
+    });
 }
 
 }

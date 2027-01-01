@@ -120,3 +120,22 @@ TEST("script catalog: a package installs by its package.json id") {
     CHECK(!install_catalog(e, unpack_catalog_zip(e, "not a zip", true), profile.string()).error.empty());
     fs::remove_all(profile);
 }
+
+TEST("script catalog: a lone .js drop is a script install") {
+    const DropInstall d = classify_install_drop({ "C:\\themes\\my panel.js" });
+    CHECK(d.kind == DropInstall::Kind::Script);
+    CHECK_EQ(d.path, std::string("C:\\themes\\my panel.js"));
+}
+
+TEST("script catalog: a lone .zip drop is a package install") {
+    const DropInstall d = classify_install_drop({ "/Users/a/Downloads/Georgia.ZIP" });
+    CHECK(d.kind == DropInstall::Kind::Package);
+}
+
+TEST("script catalog: other drops are not an install") {
+    CHECK(classify_install_drop({}).kind == DropInstall::Kind::None);
+    CHECK(classify_install_drop({ "a.js", "b.js" }).kind == DropInstall::Kind::None);
+    CHECK(classify_install_drop({ "song.flac" }).kind == DropInstall::Kind::None);
+    CHECK(classify_install_drop({ "/folder.zip/noext" }).kind == DropInstall::Kind::None);
+    CHECK(classify_install_drop({ "README" }).kind == DropInstall::Kind::None);
+}

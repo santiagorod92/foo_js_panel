@@ -3,6 +3,7 @@
 #include "fs_util.h"
 #include "audio_meters.h"
 #include "image_ops.h"
+#include "image_cache.h"
 #include "theme_patches.h"
 #include "ui_module.h"
 #include "quickjs.h"
@@ -2234,10 +2235,26 @@ const JSCFunctionListEntry kNavidromeFuncs[] = {
     JS_CFUNC_DEF("AddArtist", 1, (nd_play<true, true>)),
 };
 
+ImageCache<pui::gfx::ImagePtr>& image_cache() {
+    static ImageCache<pui::gfx::ImagePtr> cache(64u * 1024 * 1024, 256);
+    return cache;
+}
+
 JSValue gdi_Image(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     JsEngine::Impl* e = I(ctx);
     const std::string path = script_relative(e, arg_str(ctx, argc, argv, 0));
-    return new_bitmap(ctx, e->host.load_image(path), path);
+    const std::string stamp = file_stamp(path);
+    if (stamp.empty()) return new_bitmap(ctx, e->host.load_image(path), path);
+    const std::string key = path + "|" + stamp;
+    pui::gfx::ImagePtr img;
+    if (!image_cache().get(key, img)) {
+        img = e->host.load_image(path);
+        if (img) {
+            const std::size_t bytes = (std::size_t)img->width() * (std::size_t)img->height() * 4u;
+            if (bytes <= 16u * 1024 * 1024) image_cache().put(key, img, bytes);
+        }
+    }
+    return new_bitmap(ctx, img, path);
 }
 
 JSValue gdi_CreateImage(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -6397,5 +6414,7 @@ void JsEngine::playback_starting(int cmd, bool paused) {
     JSValue args[2] = { JS_NewInt32(m->ctx, cmd), JS_NewBool(m->ctx, paused) };
     m->call("on_playback_starting", 2, args);
 }
+
+void clear_image_cache() { image_cache().clear(); }
 
 }

@@ -66,4 +66,14 @@ inline bool write_file(const std::string& utf8, const std::string& data) {
     return ok;
 }
 
+inline std::string file_stamp(const std::string& utf8) {
+    std::error_code ec;
+    const auto p = fs_path(utf8);
+    const auto size = std::filesystem::file_size(p, ec);
+    if (ec) return {};
+    const auto mtime = std::filesystem::last_write_time(p, ec);
+    if (ec) return {};
+    return std::to_string((unsigned long long)size) + "|" + std::to_string((long long)mtime.time_since_epoch().count());
+}
+
 }

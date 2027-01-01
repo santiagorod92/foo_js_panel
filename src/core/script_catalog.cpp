@@ -2,6 +2,7 @@
 #include "fs_util.h"
 #include "packages.h"
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 
 namespace jsp {
@@ -109,6 +110,19 @@ CatalogInstall install_catalog(const CatalogEntry& e, const CatalogFiles& files,
         if (write_file(path, data)) ++out.fonts;
     }
     return out;
+}
+
+DropInstall classify_install_drop(const std::vector<std::string>& paths) {
+    if (paths.size() != 1) return {};
+    const std::string& p = paths.front();
+    const auto dot = p.find_last_of('.');
+    const auto slash = p.find_last_of("/\\");
+    if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) return {};
+    std::string ext = p.substr(dot + 1);
+    for (char& c : ext) c = (char)std::tolower((unsigned char)c);
+    if (ext == "js") return { DropInstall::Kind::Script, p };
+    if (ext == "zip") return { DropInstall::Kind::Package, p };
+    return {};
 }
 
 }

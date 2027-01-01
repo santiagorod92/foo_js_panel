@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include "platform/win/gdi_canvas.h"
 #include "../../core/platform.h"
+#include "../../core/js_engine.h"
 
 namespace jsp::ui {
 
@@ -168,6 +169,7 @@ namespace {
 class GdiShutdown : public initquit {
 public:
     void on_quit() override {
+        jsp::clear_image_cache();
         pui::gfx::gdi_fonts_shutdown();
         pui::gfx::platform_images_shutdown();
     }

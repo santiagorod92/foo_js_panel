@@ -30,4 +30,11 @@ struct CatalogInstall {
 };
 CatalogInstall install_catalog(const CatalogEntry& e, const CatalogFiles& files, const std::string& profileDir);
 
+struct DropInstall {
+    enum class Kind { None, Script, Package };
+    Kind kind = Kind::None;
+    std::string path;
+};
+DropInstall classify_install_drop(const std::vector<std::string>& paths);
+
 }

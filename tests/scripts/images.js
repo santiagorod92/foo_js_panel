@@ -17,7 +17,8 @@ function build() {
     g.GdiDrawText('50% white', font, 0xff000000, 0, 0, 180, 60, 0x1 | 0x4 | 0x20);
     glass.ReleaseGraphics(g);
 
-    const art = utils.GetAlbumArtV2(fb.GetNowPlaying() || fb.GetFocusItem(), 0);
+    const track = fb.GetNowPlaying() || fb.GetFocusItem();
+    const art = track ? utils.GetAlbumArtV2(track, 0) : null;
     const src = art || panel;
     const cover = src.Resize(180, 180);
     const mask = gdi.CreateImage(180, 180);

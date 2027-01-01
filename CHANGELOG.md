@@ -3,6 +3,15 @@
 All notable changes to foo_js_panel (JS Panel). Versions are the `v*` git tags; the GitHub
 release of each version has the downloadable `.fb2k-component`.
 
+## [1.27.1](https://github.com/santiagorod92/foo_js_panel/compare/v1.27.0...v1.27.1) (2027-01-01)
+
+### Changed
+- The Web UI now loads cover art through a small pool of background workers instead of one request
+  per cover, so opening a large album grid no longer floods a music server (such as Navidrome) with
+  connections all at once.
+- A script's `gdi.Image(path)` shares one decoded copy of an image across every panel that loads the
+  same file, so a theme's shared backgrounds and icons are decoded once and reloads are faster.
+
 ## [1.27.0](https://github.com/santiagorod92/foo_js_panel/compare/v1.26.0...v1.27.0) (2026-12-30)
 
 ### Added
